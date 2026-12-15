@@ -1,0 +1,4313 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hermes</title>
+  <style>
+    :root {
+      --bg: #0e1014;
+      --surface: #151820;
+      --surface-subtle: #11141b;
+      --surface-hover: #1b1f2a;
+      --border: #232732;
+      --border-strong: #323847;
+      --text: #f1f5f9;
+      --text-muted: #8b95a5;
+      --text-subtle: #64748b;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --accent-soft: rgba(59, 130, 246, 0.14);
+      --dot-idle: #64748b;
+      --dot-ok: #22c55e;
+      --dot-warn: #eab308;
+      --dot-err: #ef4444;
+      --danger-bg: rgba(239, 68, 68, 0.14);
+      --danger-border: rgba(239, 68, 68, 0.35);
+      --danger-text: #fca5a5;
+      --radius: 10px;
+      --radius-sm: 7px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      font-size: 14px;
+      line-height: 1.55;
+      font-weight: 400;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    button, input, textarea, select {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 0;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .muted {
+      color: var(--text-muted);
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--border-strong);
+    }
+
+    /* Status Dot */
+    .dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--dot-idle);
+    }
+    .dot-idle { background: var(--dot-idle); }
+    .dot-ok { background: var(--dot-ok); }
+    .dot-warn { background: var(--dot-warn); }
+    .dot-err { background: var(--dot-err); }
+
+    /* Header (1 Baris Rapi) */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      height: 60px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      max-width: 1180px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .status-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .controls-group {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-shrink: 0;
+    }
+
+    .header-text-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 32px;
+      padding: 0 4px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-muted);
+      transition: color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .header-text-btn:hover {
+      color: var(--text);
+    }
+
+    .switch-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text-muted);
+      user-select: none;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .switch-btn {
+      position: relative;
+      width: 34px;
+      height: 20px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+      flex-shrink: 0;
+    }
+
+    .switch-btn[aria-checked="true"] {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .switch-knob {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+
+    .switch-btn[aria-checked="true"] .switch-knob {
+      transform: translateX(14px);
+      background: #ffffff;
+    }
+
+    /* Buttons */
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 16px;
+      border-radius: var(--radius-sm);
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 500;
+      transition: background-color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn-primary.btn-stop {
+      background: var(--danger-bg);
+      border: 1px solid var(--danger-border);
+      color: var(--danger-text);
+    }
+
+    .btn-primary.btn-stop:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.22);
+    }
+
+    .btn-submit {
+      width: 100%;
+      height: 44px;
+      font-size: 15px;
+      font-weight: 500;
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    .btn-link-sm {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+      transition: color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn-link-sm:hover:not(:disabled) {
+      color: var(--text);
+    }
+
+    .btn-link-sm.btn-link-danger {
+      color: rgba(239, 68, 68, 0.72);
+    }
+
+    .btn-link-sm.btn-link-danger:hover:not(:disabled) {
+      color: #ef4444;
+    }
+
+    .icon-x {
+      width: 24px;
+      height: 24px;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+      font-size: 16px;
+      line-height: 1;
+      transition: color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .icon-x:hover:not(:disabled) {
+      color: var(--text);
+      background: var(--surface-hover);
+    }
+
+    /* Main Container */
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 28px 56px;
+    }
+
+    /* Tabs */
+    .tabs-bar {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      border-bottom: 1px solid var(--border);
+      margin-top: 8px;
+    }
+
+    .tab-btn {
+      position: relative;
+      padding: 14px 0;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-muted);
+      transition: color 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .tab-btn:hover {
+      color: var(--text);
+    }
+
+    .tab-btn.active {
+      color: var(--text);
+    }
+
+    .tab-btn.active::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 2px;
+      background: var(--accent);
+    }
+
+    .tab-count {
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .tab-btn.active .tab-count {
+      color: var(--text);
+    }
+
+    /* Slim Runtime Strip */
+    .runtime-strip {
+      margin-top: 20px;
+      padding: 12px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .runtime-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+    }
+
+    .runtime-main {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .runtime-text {
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .runtime-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 3px;
+      background: var(--border);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.35s ease;
+    }
+
+    /* Tab Panels */
+    .tab-panel {
+      padding-top: 24px;
+    }
+
+    /* 2-Column Compose Layout */
+    .compose-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 24px;
+      align-items: stretch;
+    }
+
+    .compose-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      min-width: 0;
+    }
+
+    .step-section {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .step-divider {
+      border-top: 1px solid var(--border);
+      padding-top: 22px;
+    }
+
+    .step-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .section-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+
+    .section-sublabel {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    /* Inputs */
+    .textarea,
+    .input,
+    .select {
+      width: 100%;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      font-size: 14px;
+      transition: border-color 0.15s ease;
+    }
+
+    .textarea:focus,
+    .input:focus,
+    .select:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    .textarea::placeholder,
+    .input::placeholder {
+      color: var(--text-subtle);
+    }
+
+    .input,
+    .select {
+      height: 38px;
+      padding: 0 12px;
+    }
+
+    .select-inline {
+      width: auto;
+      height: 30px;
+      padding: 0 10px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text-muted);
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+
+    .select-inline:focus {
+      outline: none;
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    /* 1. Hermes AI compact row */
+    .ai-compact-row {
+      display: flex;
+      align-items: stretch;
+      gap: 10px;
+    }
+
+    .ai-prompt-input {
+      flex: 1;
+      min-height: 54px;
+      max-height: 110px;
+      padding: 10px 12px;
+      line-height: 1.5;
+      resize: vertical;
+    }
+
+    .ai-compact-btn {
+      height: auto;
+      min-height: 54px;
+      padding: 0 16px;
+      align-self: stretch;
+    }
+
+    .ai-platform-switcher {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill-btn {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 500;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .pill-btn:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    .pill-btn.active {
+      color: var(--text);
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    /* 2. Media Dropzone & Thumbnails */
+    .dropzone {
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      padding: 20px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .dropzone:hover,
+    .dropzone:focus-visible,
+    .dropzone.drag-over {
+      outline: none;
+      border-color: var(--accent);
+      background: var(--surface-hover);
+    }
+
+    .dropzone-label {
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+
+    .image-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+      gap: 10px;
+    }
+
+    .image-thumb {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+    }
+
+    .image-thumb img,
+    .image-thumb video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .media-type-tag {
+      position: absolute;
+      left: 5px;
+      bottom: 5px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(14, 16, 20, 0.85);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 10px;
+      font-weight: 600;
+      pointer-events: none;
+    }
+
+    .image-remove {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 20px;
+      height: 20px;
+      border-radius: 4px;
+      background: rgba(14, 16, 20, 0.85);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 13px;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .image-remove:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    /* 3. Caption Utama */
+    .caption-section {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .caption-textarea {
+      flex: 1;
+      min-height: 240px;
+      padding: 14px 16px;
+      font-size: 15px;
+      line-height: 1.6;
+      resize: vertical;
+    }
+
+    .caption-footer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .check-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text-muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .check-inline input[type="checkbox"] {
+      width: 15px;
+      height: 15px;
+      margin: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    /* Right Column: 1. Akun Utama (1 Baris Ringkas) */
+    .account-summary-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 16px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .account-summary-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .account-summary-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .account-summary-name {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .account-summary-meta {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .account-summary-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .quota-line {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--text);
+    }
+
+    .quota-track {
+      width: 72px;
+      height: 4px;
+      background: var(--border);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .quota-fill {
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.25s ease;
+    }
+
+    .standby-summary {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .copy-hint-btn {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--text);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    /* Right Column: 2. Target Sebaran */
+    .platforms-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .platform-tile {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 38px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 13.5px;
+      font-weight: 500;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .platform-tile:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .platform-tile.selected {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    .platform-tile input[type="checkbox"] {
+      width: 14px;
+      height: 14px;
+      margin: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .groups-box {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .groups-list {
+      max-height: 290px;
+      overflow-y: auto;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .group-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      transition: background-color 0.12s ease;
+    }
+
+    .group-row:last-child {
+      border-bottom: none;
+    }
+
+    .group-row:hover {
+      background: var(--surface-hover);
+    }
+
+    .group-label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+      cursor: pointer;
+    }
+
+    .group-label input[type="checkbox"] {
+      width: 15px;
+      height: 15px;
+      margin: 0;
+      flex-shrink: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .group-text {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+      flex-wrap: wrap;
+    }
+
+    .group-name {
+      font-size: 13.5px;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 100%;
+    }
+
+    .group-membership {
+      font-size: 11.5px;
+      color: var(--text-subtle);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .group-row-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      opacity: 1;
+    }
+
+    .delete-saved-group-btn {
+      color: var(--text-muted);
+    }
+
+    .delete-saved-group-btn:hover:not(:disabled) {
+      color: #ef4444;
+      background: rgba(239, 68, 68, 0.12);
+    }
+
+    .group-reset-btn {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+
+    .group-reset-btn:hover:not(:disabled) {
+      color: var(--text);
+      background: var(--surface);
+    }
+
+    .inline-add-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .inline-add-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    /* Right Column: 3. Waktu Tayang & Submit */
+    .submit-section {
+      margin-top: auto;
+    }
+
+    .schedule-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .segmented-toggle {
+      display: inline-flex;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      height: 28px;
+      padding: 0 12px;
+      border-radius: 5px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-muted);
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .seg-btn:hover {
+      color: var(--text);
+    }
+
+    .seg-btn.active {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    /* Hints & Errors */
+    .hint-line {
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .error-line {
+      font-size: 13px;
+      color: var(--dot-err);
+    }
+
+    .empty-state {
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 13.5px;
+    }
+
+    /* Tab 2: Antrean */
+    .filter-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .filter-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .filter-btn {
+      height: 32px;
+      padding: 0 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 500;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .filter-btn:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    .filter-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    .jobs-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .job-row {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .job-row:last-child {
+      border-bottom: none;
+    }
+
+    .job-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .job-meta-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .job-order {
+      font-size: 12.5px;
+      color: var(--text-subtle);
+      font-weight: 500;
+    }
+
+    .job-target-name {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .job-target-name:hover {
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    .job-account {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .job-schedule-meta {
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .job-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .job-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .job-caption {
+      font-size: 14.5px;
+      line-height: 1.6;
+      color: var(--text-muted);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      white-space: pre-line;
+    }
+
+    .job-error {
+      font-size: 12.5px;
+      color: var(--dot-err);
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(0, 0, 0, 0.68);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 620px;
+      max-height: 88vh;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .modal-card-sm {
+      max-width: 460px;
+    }
+
+    .modal-card-lg {
+      max-width: 860px;
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .modal-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .modal-body {
+      padding: 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .modal-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: 14px 20px;
+      border-top: 1px solid var(--border);
+    }
+
+    /* Accounts & Pacing Modal */
+    .account-chain-list {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      overflow: hidden;
+    }
+
+    .account-chain-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .account-chain-row:last-child {
+      border-bottom: none;
+    }
+
+    .account-chain-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .account-chain-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .account-chain-sub {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .account-chain-reason {
+      font-size: 12px;
+      color: var(--dot-err);
+    }
+
+    .account-chain-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .pacing-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .pacing-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .pacing-field label {
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .pacing-pair {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pacing-pair .input {
+      text-align: center;
+    }
+
+    /* Variations Modal */
+    .variation-item {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .variation-item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .variation-textarea {
+      min-height: 110px;
+      padding: 10px 12px;
+      font-size: 14px;
+      line-height: 1.55;
+      resize: vertical;
+    }
+
+    /* Screenshot Modal */
+    .screenshot-wrap {
+      padding: 16px;
+      overflow: auto;
+      display: flex;
+      justify-content: center;
+      background: var(--bg);
+    }
+
+    .screenshot-wrap img {
+      max-width: 100%;
+      max-height: 75vh;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+    }
+
+    /* Toast */
+    .toast-container {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 80;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .toast {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 10px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      font-size: 13px;
+      pointer-events: auto;
+      transition: opacity 0.2s ease;
+    }
+
+    /* Responsive */
+    @media (max-width: 960px) {
+      .compose-grid {
+        grid-template-columns: 1fr;
+      }
+      .caption-textarea {
+        min-height: 200px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .topbar-inner {
+        padding: 0 16px;
+      }
+      .container {
+        padding: 0 16px 40px;
+      }
+      .controls-group {
+        gap: 10px;
+      }
+      .switch-label-text {
+        display: none;
+      }
+      .compose-card {
+        padding: 18px;
+      }
+      .account-summary-row {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .account-summary-right {
+        align-items: flex-start;
+        width: 100%;
+      }
+      .pacing-grid {
+        grid-template-columns: 1fr;
+      }
+      .ai-compact-row {
+        flex-direction: column;
+      }
+      .ai-compact-btn {
+        min-height: 38px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Header Atas (1 Baris Rapi, Maksimal 4 Kontrol) -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <h1 class="brand-title">Hermes</h1>
+        <div class="status-inline">
+          <span id="header-status-dot" class="dot dot-idle"></span>
+          <span id="header-status-text" class="tabular">Siap</span>
+        </div>
+      </div>
+
+      <div class="controls-group">
+        <button
+          id="btn-ai-status"
+          type="button"
+          class="header-text-btn"
+          title="Pengaturan API Key Hermes AI"
+        >
+          <span id="ai-status-dot" class="dot dot-idle"></span>
+          <span>Hermes AI</span>
+        </button>
+
+        <label class="switch-wrap" for="btn-dry-run" title="Simulasi tanpa memposting sungguhan">
+          <span class="switch-label-text">Dry Run</span>
+          <button
+            id="btn-dry-run"
+            type="button"
+            role="switch"
+            aria-checked="true"
+            aria-label="Dry Run"
+            class="switch-btn"
+          >
+            <span class="switch-knob"></span>
+          </button>
+        </label>
+
+        <label class="switch-wrap" for="btn-scheduler-toggle" title="Jalankan antrean terjadwal otomatis">
+          <span class="switch-label-text">Auto-Jadwal</span>
+          <button
+            id="btn-scheduler-toggle"
+            type="button"
+            role="switch"
+            aria-checked="true"
+            aria-label="Auto-Jadwal"
+            class="switch-btn"
+          >
+            <span class="switch-knob"></span>
+          </button>
+        </label>
+
+        <button id="btn-queue-action" type="button" class="btn-primary tabular">
+          Mulai
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Navigasi 2 Tab -->
+    <nav class="tabs-bar" aria-label="Navigasi Utama">
+      <button id="tab-btn-compose" type="button" class="tab-btn active">
+        Buat Sebaran
+      </button>
+      <button id="tab-btn-queue" type="button" class="tab-btn tabular">
+        <span>Antrean</span>
+        <span id="tab-pending-count" class="tab-count">0</span>
+      </button>
+    </nav>
+
+    <!-- Slim Runtime Status Strip -->
+    <div id="runtime-strip" class="runtime-strip hidden">
+      <div class="runtime-row">
+        <div class="runtime-main">
+          <span id="runtime-dot" class="dot dot-idle"></span>
+          <span id="runtime-text" class="runtime-text tabular"></span>
+        </div>
+        <div class="runtime-actions">
+          <button id="runtime-shot-btn" type="button" class="btn-link-sm hidden">
+            Screenshot
+          </button>
+          <button id="runtime-dismiss-btn" type="button" class="icon-x hidden" title="Tutup">
+            &times;
+          </button>
+        </div>
+      </div>
+      <div id="runtime-progress-track" class="progress-track hidden">
+        <div id="runtime-progress-fill" class="progress-fill" style="width: 0%"></div>
+      </div>
+    </div>
+
+    <!-- Tab 1: Buat Sebaran -->
+    <section id="panel-compose" class="tab-panel">
+      <form id="add-job-form" class="compose-grid" novalidate>
+        <!-- Kolom Kiri: Materi Unit (Langkah 1-3) -->
+        <div class="compose-card">
+          <!-- 1. Hermes AI -->
+          <div class="step-section">
+            <div class="step-header">
+              <label for="ai-prompt-input" class="section-title">1. Hermes AI</label>
+            </div>
+            <div class="ai-compact-row">
+              <textarea
+                id="ai-prompt-input"
+                rows="2"
+                placeholder="Tulis poin unit, misal: Hino Dutro 130 HD 2019 dump 285jt nego WA 0812xxx..."
+                class="textarea ai-prompt-input"
+              ></textarea>
+              <button id="btn-ai-generate" type="button" class="btn-secondary ai-compact-btn">
+                Racik Caption
+              </button>
+            </div>
+            <div id="ai-platform-switcher" class="ai-platform-switcher hidden"></div>
+            <div id="ai-prompt-error" class="error-line hidden"></div>
+          </div>
+
+          <!-- 2. Foto / Video Unit -->
+          <div class="step-section step-divider">
+            <div class="step-header">
+              <span id="media-field-label" class="section-title">2. Foto / Video Unit</span>
+              <div class="header-actions">
+                <span id="image-count-badge" class="muted tabular" style="font-size: 12.5px;">0/10</span>
+                <button id="btn-clear-images" type="button" class="btn-link-sm hidden">
+                  Hapus semua
+                </button>
+              </div>
+            </div>
+
+            <input
+              id="job-images-input"
+              type="file"
+              multiple
+              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+              class="hidden"
+            />
+
+            <div
+              id="image-dropzone"
+              tabindex="0"
+              role="button"
+              aria-label="Klik, drag & drop, atau Ctrl+V untuk unggah media"
+              class="dropzone"
+            >
+              <div id="media-dropzone-label" class="dropzone-label">
+                Klik, seret foto/video ke sini, atau tekan Ctrl+V
+              </div>
+            </div>
+
+            <div id="image-preview-grid" class="image-grid hidden"></div>
+          </div>
+
+          <!-- 3. Caption Utama -->
+          <div class="step-section step-divider caption-section">
+            <div class="step-header">
+              <label for="job-caption" class="section-title">3. Caption Utama</label>
+              <div class="header-actions">
+                <span id="caption-char-count" class="muted tabular" style="font-size: 12.5px;">0</span>
+                <select id="template-select" class="select-inline" aria-label="Pilih gaya template">
+                  <option value="">Gaya template...</option>
+                </select>
+              </div>
+            </div>
+
+            <textarea
+              id="job-caption"
+              name="caption"
+              placeholder="Tulis caption jualan truk di sini, atau pilih gaya template..."
+              class="textarea caption-textarea"
+            ></textarea>
+
+            <div id="caption-placeholder-hint" class="hint-line hidden"></div>
+
+            <div class="caption-footer-row">
+              <label class="check-inline" for="auto-vary-captions">
+                <input id="auto-vary-captions" type="checkbox" checked />
+                <span>Variasi otomatis tiap grup</span>
+              </label>
+              <button id="btn-preview-variations" type="button" class="btn-link-sm">
+                Preview variasi
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Kolom Kanan: Akun Aktif, Grup & Jadwal (Langkah 1-3) -->
+        <div class="compose-card">
+          <!-- 1. Akun Utama (1 Baris Ringkas) -->
+          <div class="step-section">
+            <div class="step-header">
+              <span class="section-title">1. Akun Utama</span>
+              <button id="btn-open-accounts-modal" type="button" class="btn-link-sm">
+                Atur Cadangan &amp; Jeda
+              </button>
+            </div>
+
+            <div class="account-summary-row">
+              <div class="account-summary-left">
+                <span id="active-account-dot" class="dot dot-idle"></span>
+                <div class="account-summary-text">
+                  <span id="active-account-title" class="account-summary-name">akun-1</span>
+                  <span id="active-account-meta" class="account-summary-meta">Memuat profil...</span>
+                </div>
+              </div>
+              <div class="account-summary-right">
+                <div class="quota-line">
+                  <span id="active-account-quota-text" class="tabular">0 / 150 grup hari ini</span>
+                  <div class="quota-track">
+                    <div id="active-account-quota-fill" class="quota-fill" style="width: 0%"></div>
+                  </div>
+                </div>
+                <span id="standby-accounts-summary" class="standby-summary">0 akun cadangan siaga</span>
+                <span id="active-account-shift-summary" class="standby-summary tabular">Shift: 0/45 grup • Estafet otomatis aktif</span>
+              </div>
+            </div>
+
+            <div id="profile-login-warning" class="hint-line hidden"></div>
+          </div>
+
+          <!-- 2. Target Sebaran -->
+          <div class="step-section step-divider">
+            <div class="step-header">
+              <span class="section-title">2. Target Sebaran</span>
+            </div>
+
+            <div id="platforms-grid" class="platforms-grid">
+              <label class="platform-tile selected">
+                <input type="checkbox" class="platform-checkbox" value="facebook_group" checked />
+                <span>Grup FB</span>
+              </label>
+              <label class="platform-tile">
+                <input type="checkbox" class="platform-checkbox" value="threads" />
+                <span>Threads</span>
+              </label>
+              <label class="platform-tile">
+                <input type="checkbox" class="platform-checkbox" value="instagram_reels" />
+                <span>Reels IG</span>
+              </label>
+            </div>
+
+            <div id="groups-field-block" class="groups-box">
+              <div class="step-header">
+                <span id="groups-selected-counter" class="section-sublabel tabular">
+                  Grup Tujuan (0 dipilih)
+                </span>
+                <div class="header-actions">
+                  <button id="btn-open-bulk-groups" type="button" class="btn-link-sm">
+                    + Import Massal
+                  </button>
+                  <button id="btn-toggle-add-group" type="button" class="btn-link-sm">
+                    + Tambah
+                  </button>
+                  <button id="btn-select-all-groups" type="button" class="btn-link-sm">
+                    Pilih Semua
+                  </button>
+                  <button id="btn-reset-groups" type="button" class="btn-link-sm">
+                    Reset
+                  </button>
+                  <button id="btn-delete-selected-groups" type="button" class="btn-link-sm btn-link-danger hidden" disabled>
+                    Hapus Terpilih
+                  </button>
+                  <button id="btn-delete-all-groups" type="button" class="btn-link-sm btn-link-danger hidden">
+                    Hapus Semua
+                  </button>
+                </div>
+              </div>
+
+              <input
+                id="group-search-input"
+                type="search"
+                placeholder="Cari nama atau URL grup..."
+                class="input"
+              />
+
+              <div id="add-group-form" class="inline-add-group hidden">
+                <input
+                  id="new-group-name"
+                  type="text"
+                  placeholder="Nama grup (opsional)"
+                  class="input"
+                />
+                <input
+                  id="new-group-url"
+                  type="url"
+                  placeholder="https://www.facebook.com/groups/..."
+                  class="input"
+                />
+                <div id="add-group-error" class="error-line hidden"></div>
+                <div class="inline-add-actions">
+                  <button id="btn-cancel-add-group" type="button" class="btn-link-sm">
+                    Batal
+                  </button>
+                  <button id="btn-save-group" type="button" class="btn-secondary" style="height: 32px;">
+                    Simpan
+                  </button>
+                </div>
+              </div>
+
+              <div id="saved-groups-list" class="groups-list"></div>
+
+              <label id="auto-join-option-wrap" class="check-inline" for="auto-join-if-needed">
+                <input id="auto-join-if-needed" type="checkbox" />
+                <span>Ajukan gabung otomatis jika akun belum join (tetap aktif saat Dry Run untuk cek &amp; request join)</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- 3. Waktu Tayang & Tombol Kirim -->
+          <div class="step-section step-divider submit-section">
+            <div class="schedule-row">
+              <span class="section-title">3. Waktu Tayang</span>
+              <div class="segmented-toggle" role="group" aria-label="Waktu Tayang">
+                <button id="btn-schedule-now" type="button" class="seg-btn active">Sekarang</button>
+                <button id="btn-schedule-later" type="button" class="seg-btn">Jadwalkan</button>
+              </div>
+            </div>
+
+            <input
+              id="job-scheduled-at"
+              type="datetime-local"
+              class="input hidden"
+            />
+
+            <div id="job-form-error" class="error-line hidden"></div>
+
+            <button id="btn-submit-job" type="submit" class="btn-primary btn-submit tabular">
+              Masukkan 0 Grup ke Antrean
+            </button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- Tab 2: Antrean -->
+    <section id="panel-queue" class="tab-panel hidden">
+      <div class="filter-bar">
+        <div class="filter-group">
+          <button type="button" data-filter="ALL" class="filter-btn active">Semua</button>
+          <button type="button" data-filter="PENDING" class="filter-btn">Menunggu</button>
+          <button type="button" data-filter="SUCCESS" class="filter-btn">Selesai</button>
+          <button type="button" data-filter="FAILED" class="filter-btn">Gagal</button>
+        </div>
+        <button id="btn-cleanup-history" type="button" class="btn-link-sm">
+          Bersihkan Riwayat
+        </button>
+      </div>
+
+      <div id="jobs-list" class="jobs-card"></div>
+    </section>
+  </main>
+
+  <!-- Modal Atur Cadangan & Jeda -->
+  <div id="accounts-modal" class="modal-backdrop hidden">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="accounts-modal-title">
+      <div class="modal-header">
+        <h2 id="accounts-modal-title" class="modal-title">Atur Akun Cadangan &amp; Jeda</h2>
+        <button id="btn-close-accounts-modal" type="button" class="icon-x" title="Tutup">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="step-section">
+          <span class="section-title">Daftar Akun (Utama &amp; Cadangan)</span>
+          <div id="account-chain-list" class="account-chain-list"></div>
+        </div>
+
+        <div class="step-section step-divider">
+          <div class="schedule-row">
+            <span class="section-title">Pengaturan Estafet &amp; Jeda</span>
+            <label class="switch-wrap" for="cfg-relay-enabled">
+              <span>Estafet Otomatis</span>
+              <button
+                id="cfg-relay-enabled"
+                type="button"
+                role="switch"
+                aria-checked="true"
+                aria-label="Estafet Otomatis"
+                class="switch-btn"
+              >
+                <span class="switch-knob"></span>
+              </button>
+            </label>
+          </div>
+          <div class="pacing-grid">
+            <div class="pacing-field">
+              <label for="cfg-shift-max-minutes">Durasi shift (menit / grup)</label>
+              <div class="pacing-pair">
+                <input id="cfg-shift-max-minutes" type="number" min="1" class="input tabular" />
+                <span class="muted">mnt /</span>
+                <input id="cfg-shift-max-posts" type="number" min="1" class="input tabular" />
+              </div>
+            </div>
+
+            <div class="pacing-field">
+              <label for="cfg-batch-cooldown">Istirahat per akun (menit)</label>
+              <input id="cfg-batch-cooldown" type="number" min="0" class="input tabular" />
+            </div>
+
+            <div class="pacing-field">
+              <label for="cfg-min-delay">Jeda antar-grup (detik)</label>
+              <div class="pacing-pair">
+                <input id="cfg-min-delay" type="number" min="0" class="input tabular" />
+                <span class="muted">–</span>
+                <input id="cfg-max-delay" type="number" min="0" class="input tabular" />
+              </div>
+            </div>
+
+            <div class="pacing-field">
+              <label for="cfg-daily-limit">Limit harian per akun (grup)</label>
+              <input id="cfg-daily-limit" type="number" min="1" class="input tabular" />
+            </div>
+
+            <div id="cfg-batch-size-wrap" class="pacing-field hidden">
+              <label for="cfg-batch-size">Kloter tanpa estafet (grup)</label>
+              <input id="cfg-batch-size" type="number" min="1" class="input tabular" />
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-done-accounts-modal" type="button" class="btn-secondary">Tutup</button>
+        <button id="btn-save-pacing-config" type="button" class="btn-primary">Simpan Setelan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Pengaturan Hermes AI -->
+  <div id="ai-key-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-card-sm" role="dialog" aria-modal="true" aria-labelledby="ai-key-modal-title">
+      <div class="modal-header">
+        <h2 id="ai-key-modal-title" class="modal-title">Pengaturan Hermes AI</h2>
+        <button id="btn-close-ai-key" type="button" class="icon-x" title="Tutup">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="ai-key-modal-status" class="hint-line">Status: memeriksa...</div>
+        <div class="step-section">
+          <label for="ai-api-key-input" class="section-title">GEMINI_API_KEY</label>
+          <input
+            id="ai-api-key-input"
+            type="password"
+            autocomplete="off"
+            placeholder="Tempel GEMINI_API_KEY dari Google AI Studio..."
+            class="input"
+          />
+          <div class="hint-line">Disimpan ke file .env lokal. Nilai key tidak pernah dikirim ulang ke browser.</div>
+        </div>
+        <div id="ai-key-error" class="error-line hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-ai-key" type="button" class="btn-secondary">Batal</button>
+        <button id="btn-save-ai-key" type="button" class="btn-primary">Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Import Massal Grup -->
+  <div id="bulk-groups-modal" class="modal-backdrop hidden">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="bulk-groups-modal-title">
+      <div class="modal-header">
+        <h2 id="bulk-groups-modal-title" class="modal-title">Import Massal Grup Facebook</h2>
+        <button id="btn-close-bulk-groups" type="button" class="icon-x" title="Tutup">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="hint-line">
+          Tempel daftar URL grup Facebook (satu URL per baris). Parameter pelacakan dan duplikat dibersihkan otomatis.
+        </div>
+        <textarea
+          id="bulk-groups-textarea"
+          rows="10"
+          placeholder="https://www.facebook.com/groups/1234567890/&#10;https://www.facebook.com/groups/jualbelitrukindonesia/?ref=share"
+          class="textarea"
+          style="min-height: 220px; padding: 12px 14px;"
+        ></textarea>
+        <div class="step-header">
+          <span id="bulk-groups-count-hint" class="muted tabular" style="font-size: 12.5px;">0 URL terdeteksi</span>
+          <span id="bulk-groups-error" class="error-line hidden"></span>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-bulk-groups" type="button" class="btn-secondary">Batal</button>
+        <button id="btn-submit-bulk-groups" type="button" class="btn-primary">Import Grup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Preview Variasi -->
+  <div id="variations-modal" class="modal-backdrop hidden">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="variations-modal-title">
+      <div class="modal-header">
+        <h2 id="variations-modal-title" class="modal-title">Preview Variasi</h2>
+        <button id="btn-close-variations" type="button" class="icon-x" title="Tutup">&times;</button>
+      </div>
+      <div id="variations-modal-body" class="modal-body"></div>
+      <div class="modal-footer">
+        <button id="btn-regenerate-variations" type="button" class="btn-link-sm" style="margin-right: auto;">
+          Acak ulang
+        </button>
+        <button id="btn-cancel-variations" type="button" class="btn-secondary">Batal</button>
+        <button id="btn-apply-variations" type="button" class="btn-primary">Gunakan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Screenshot -->
+  <div id="screenshot-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-card-lg" role="dialog" aria-modal="true" aria-labelledby="screenshot-modal-title">
+      <div class="modal-header">
+        <h2 id="screenshot-modal-title" class="modal-title">Screenshot</h2>
+        <button id="screenshot-modal-close" type="button" class="icon-x" title="Tutup">&times;</button>
+      </div>
+      <div class="screenshot-wrap">
+        <img id="screenshot-modal-img" src="" alt="Screenshot" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script>
+    const MAX_UPLOAD_FILES = 10;
+    const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+    const ALLOWED_IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
+    const ALLOWED_VIDEO_MIME = new Set(['video/mp4', 'video/quicktime', 'video/webm']);
+    const ALLOWED_VIDEO_EXT = /\.(mp4|mov|webm)$/i;
+    const FB_GROUP_URL_REGEX = /^https?:\/\/(www\.|m\.|web\.)?facebook\.com\/groups\/[^/\s?#]+/i;
+
+    const PLATFORM_LABELS = {
+      facebook_group: 'Grup FB',
+      threads: 'Threads',
+      instagram_reels: 'Reels IG',
+    };
+
+    const TEMPLATE_LABEL_MAP = {
+      lapangan: 'Singkat Padat',
+      forum: 'Ramah Grup FB',
+      detail: 'Langsung Spek',
+      nego: 'Cek Fisik & Nego',
+      ringkas_wa: 'Ringkas WA',
+    };
+
+    const el = (id) => document.getElementById(id);
+
+    let currentState = null;
+    let sseConnected = false;
+    let activeTab = 'compose';
+    let activeQueueFilter = 'ALL';
+    let dismissedErrorTimestamp = null;
+
+    let wasRunning = false;
+    let runSessionTotal = 0;
+
+    let selectedImageFiles = [];
+    let selectedPreviewUrls = [];
+    let scheduleMode = 'now';
+
+    let pacingInputsDirty = false;
+    let lastAccountPanelSig = '';
+
+    let savedGroups = [];
+    const selectedSavedGroupUrls = new Set();
+    let savedGroupsInitialized = false;
+    let lastMembershipSyncKey = '';
+
+    let captionTemplates = [];
+    let activeTemplateId = null;
+
+    let accountVariationsData = [];
+    let accountVariationDrafts = {};
+    let customVariationsSaved = false;
+
+    let aiStatus = { configured: false, model: 'gemini-3.5-flash-lite' };
+    let lastSmartPostCaptions = null;
+    let activeAiCaptionKey = 'main';
+    let lastVariationsSource = 'template';
+
+    function escapeHtml(text) {
+      return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatClock(totalSeconds) {
+      const sec = Math.max(0, Math.floor(totalSeconds));
+      const mins = Math.floor(sec / 60);
+      const rem = sec % 60;
+      return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+    }
+
+    function formatTimeShort(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '';
+      return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+
+    function formatScheduleShort(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '';
+      const dateStr = d.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit' });
+      const timeStr = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false });
+      return `${dateStr} ${timeStr}`;
+    }
+
+    function toLocalDatetimeInputValue(date) {
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
+    function toLocalIsoWithOffset(date = new Date()) {
+      const pad = (n) => String(n).padStart(2, '0');
+      const offsetMinutes = -date.getTimezoneOffset();
+      const sign = offsetMinutes >= 0 ? '+' : '-';
+      const absOffset = Math.abs(offsetMinutes);
+      const offH = pad(Math.floor(absOffset / 60));
+      const offM = pad(absOffset % 60);
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${sign}${offH}:${offM}`;
+    }
+
+    function cleanGroupUrl(url) {
+      if (!url) return '';
+      return url.replace(/^https?:\/\/(www\.|m\.|web\.)?/i, '').replace(/\/$/, '');
+    }
+
+    function showToast(message, type = 'ok') {
+      const container = el('toast-container');
+      if (!container) return;
+
+      const dotCls = type === 'error' ? 'dot-err' : type === 'warn' ? 'dot-warn' : 'dot-ok';
+      const toast = document.createElement('div');
+      toast.className = 'toast';
+      toast.innerHTML = `<span class="dot ${dotCls}"></span><span>${escapeHtml(message)}</span>`;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 220);
+      }, 3200);
+    }
+
+    async function copyText(text) {
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch {
+          // Fallback below
+        }
+      }
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch {
+        return false;
+      }
+    }
+
+    async function postJson(url, body) {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      return data;
+    }
+
+    // Tabs
+    function switchTab(tab) {
+      activeTab = tab;
+      const isCompose = tab === 'compose';
+      el('tab-btn-compose').classList.toggle('active', isCompose);
+      el('tab-btn-queue').classList.toggle('active', !isCompose);
+      el('panel-compose').classList.toggle('hidden', !isCompose);
+      el('panel-queue').classList.toggle('hidden', isCompose);
+    }
+
+    el('tab-btn-compose').addEventListener('click', () => switchTab('compose'));
+    el('tab-btn-queue').addEventListener('click', () => switchTab('queue'));
+
+    // Header & Runtime Strip
+    function renderHeaderAndRuntime(state) {
+      const dot = el('header-status-dot');
+      const statusText = el('header-status-text');
+      const dryBtn = el('btn-dry-run');
+      const schedulerBtn = el('btn-scheduler-toggle');
+      const actionBtn = el('btn-queue-action');
+
+      const pendingTotal = (state.summary?.queued || 0) + (state.summary?.inProgress || 0);
+      el('tab-pending-count').textContent = String(pendingTotal);
+
+      if (state.isRunning && !wasRunning) {
+        runSessionTotal = Math.max(1, pendingTotal);
+      } else if (!state.isRunning) {
+        runSessionTotal = 0;
+      }
+      wasRunning = Boolean(state.isRunning);
+
+      const phase = state.phase || 'IDLE';
+
+      if (!sseConnected && !state.isRunning) {
+        dot.className = 'dot dot-warn';
+        statusText.textContent = 'Terputus';
+      } else if (state.isRunning) {
+        if (phase === 'COOLDOWN' && state.cooldown) {
+          dot.className = 'dot dot-warn';
+          statusText.textContent =
+            state.cooldown.kind === 'relay_wait'
+              ? `Menunggu Estafet ${formatClock(state.cooldown.remainingSec)}`
+              : state.cooldown.kind === 'batch_cooldown'
+                ? `Istirahat Kloter ${formatClock(state.cooldown.remainingSec)}`
+                : `Jeda ${formatClock(state.cooldown.remainingSec)}`;
+        } else {
+          const total = Math.max(runSessionTotal, pendingTotal, 1);
+          const current = Math.min(total, Math.max(1, total - (state.summary?.queued || 0)));
+          dot.className = 'dot dot-ok';
+          statusText.textContent = `Berjalan ${current}/${total}`;
+        }
+      } else if (phase === 'ERROR') {
+        dot.className = 'dot dot-err';
+        statusText.textContent = 'Error';
+      } else if (phase === 'PAUSED') {
+        dot.className = 'dot dot-warn';
+        statusText.textContent = 'Dihentikan';
+      } else {
+        dot.className = 'dot dot-idle';
+        statusText.textContent = 'Siap';
+      }
+
+      dryBtn.setAttribute('aria-checked', String(Boolean(state.dryRun)));
+      dryBtn.disabled = Boolean(state.isRunning);
+
+      const schedulerOn = state.schedulerEnabled !== false;
+      schedulerBtn.setAttribute('aria-checked', String(schedulerOn));
+
+      if (state.isRunning) {
+        actionBtn.textContent = state.stopRequested ? 'Menghentikan...' : 'Stop';
+        actionBtn.disabled = Boolean(state.stopRequested);
+        actionBtn.classList.add('btn-stop');
+      } else {
+        actionBtn.textContent = 'Mulai';
+        actionBtn.disabled = false;
+        actionBtn.classList.remove('btn-stop');
+      }
+
+      // Runtime Strip
+      const strip = el('runtime-strip');
+      const rDot = el('runtime-dot');
+      const rText = el('runtime-text');
+      const rShot = el('runtime-shot-btn');
+      const rDismiss = el('runtime-dismiss-btn');
+      const rTrack = el('runtime-progress-track');
+      const rFill = el('runtime-progress-fill');
+
+      rShot.classList.add('hidden');
+      rDismiss.classList.add('hidden');
+      rTrack.classList.add('hidden');
+
+      if (phase === 'POSTING' && state.activeJob) {
+        const aj = state.activeJob;
+        strip.classList.remove('hidden');
+        rDot.className = 'dot dot-ok';
+        const stepPart = aj.stepIndex > 0 ? `Langkah ${aj.stepIndex}/${aj.totalSteps}: ${aj.stepLabel}` : aj.stepLabel;
+        rText.textContent = `${aj.profileName} · ${stepPart}`;
+        const pct = aj.totalSteps > 0 ? Math.min(100, Math.round((aj.stepIndex / aj.totalSteps) * 100)) : 0;
+        rTrack.classList.remove('hidden');
+        rFill.style.width = `${pct}%`;
+      } else if (phase === 'COOLDOWN' && state.cooldown) {
+        const cd = state.cooldown;
+        strip.classList.remove('hidden');
+        rDot.className = 'dot dot-warn';
+        rText.textContent =
+          cd.kind === 'relay_wait'
+            ? `Menunggu estafet ${formatClock(cd.remainingSec)} · ${cd.message || 'Menunggu akun bangun'}`
+            : cd.kind === 'batch_cooldown'
+              ? `Istirahat kloter ${formatClock(cd.remainingSec)} · ${cd.message || 'Jeda antar-kloter'}`
+              : `Jeda ${formatClock(cd.remainingSec)} · Berikutnya ${cd.nextJobId || ''} (${cd.nextProfileName})`;
+        const pct = cd.totalSec > 0 ? Math.max(0, Math.min(100, Math.round((cd.remainingSec / cd.totalSec) * 100))) : 0;
+        rTrack.classList.remove('hidden');
+        rFill.style.width = `${pct}%`;
+      } else if (state.lastError && state.lastError.timestamp !== dismissedErrorTimestamp) {
+        strip.classList.remove('hidden');
+        rDot.className = 'dot dot-err';
+        const prefix = state.lastError.profileName ? `${state.lastError.profileName}: ` : '';
+        rText.textContent = `${prefix}${state.lastError.message}`;
+        if (state.lastError.screenshotUrl) {
+          rShot.classList.remove('hidden');
+          rShot.onclick = () => openScreenshotModal(state.lastError.screenshotUrl, 'Error Screenshot');
+        }
+        rDismiss.classList.remove('hidden');
+        rDismiss.onclick = () => {
+          dismissedErrorTimestamp = state.lastError?.timestamp || 'dismissed';
+          strip.classList.add('hidden');
+        };
+      } else {
+        strip.classList.add('hidden');
+      }
+    }
+
+    // Accounts (1 Akun Utama + Modal Cadangan & Jeda)
+    function getSelectedJobProfiles() {
+      if (currentState?.activeProfile) {
+        return [currentState.activeProfile];
+      }
+      const firstReady = (currentState?.profiles || []).find((p) => p.accountStatus !== 'banned' && p.accountStatus !== 'limit');
+      if (firstReady) {
+        return [firstReady.name];
+      }
+      const first = (currentState?.profiles || [])[0];
+      return first ? [first.name] : [];
+    }
+
+    function updateProfileLoginWarning() {
+      const warnEl = el('profile-login-warning');
+      if (!warnEl || !currentState) return;
+      const selected = getSelectedJobProfiles();
+      const missing = (currentState.profiles || []).filter(
+        (p) => selected.includes(p.name) && !p.hasProfileDir
+      );
+      if (missing.length === 0) {
+        warnEl.classList.add('hidden');
+        warnEl.innerHTML = '';
+        return;
+      }
+      const cmd = `npm run login -- ${missing[0].name}`;
+      warnEl.classList.remove('hidden');
+      warnEl.innerHTML = `Belum login (${escapeHtml(missing.map((p) => p.name).join(', '))}): <button type="button" id="btn-copy-login-cmd" class="copy-hint-btn">${escapeHtml(cmd)}</button>`;
+      el('btn-copy-login-cmd')?.addEventListener('click', async () => {
+        if (await copyText(cmd)) {
+          showToast('Perintah login disalin');
+        }
+      });
+    }
+
+    function buildProfileTooltip(p) {
+      if (!p) return '';
+      const lines = [p.name];
+      if (p.fbName) lines.push(`FB: ${p.fbName}`);
+      if (p.fbUsername) lines.push(`Username: ${p.fbUsername}`);
+      if (p.fbEmail) lines.push(`Email: ${p.fbEmail}`);
+      if (p.fbProfileUrl) lines.push(`URL: ${p.fbProfileUrl}`);
+      if (p.accountStatusReason) lines.push(`Status: ${p.accountStatusReason}`);
+      return lines.join('\n');
+    }
+
+    function updateRelayConfigVisibility() {
+      const relayBtn = el('cfg-relay-enabled');
+      const relayOn = relayBtn ? relayBtn.getAttribute('aria-checked') !== 'false' : true;
+      el('cfg-batch-size-wrap')?.classList.toggle('hidden', relayOn);
+    }
+
+    function syncPacingInputsFromState(state) {
+      const pacing = state?.pacing || {};
+      const inputMap = [
+        ['cfg-shift-max-minutes', pacing.shiftMaxMinutes ?? state?.config?.shiftMaxMinutes ?? 60],
+        ['cfg-shift-max-posts', pacing.shiftMaxPosts ?? state?.config?.shiftMaxPosts ?? 45],
+        ['cfg-min-delay', pacing.minDelaySeconds ?? state?.config?.minDelaySec ?? 35],
+        ['cfg-max-delay', pacing.maxDelaySeconds ?? state?.config?.maxDelaySec ?? 75],
+        ['cfg-batch-cooldown', pacing.batchCooldownMinutes ?? state?.config?.batchCooldownMinutes ?? 60],
+        ['cfg-batch-size', pacing.batchSize ?? state?.config?.batchSize ?? 20],
+        ['cfg-daily-limit', pacing.dailyLimitPerAccount ?? state?.config?.maxPostsPerAccountPerDay ?? 150],
+      ];
+      const activeEl = document.activeElement;
+      const anyFocused = inputMap.some(([id]) => activeEl && activeEl.id === id);
+      if (pacingInputsDirty || anyFocused) {
+        return;
+      }
+      const relayBtn = el('cfg-relay-enabled');
+      if (relayBtn) {
+        const relayOn = (pacing.relayEnabled ?? state?.config?.relayEnabled) !== false;
+        relayBtn.setAttribute('aria-checked', String(relayOn));
+      }
+      updateRelayConfigVisibility();
+      for (const [id, val] of inputMap) {
+        const input = el(id);
+        if (input) {
+          input.value = String(val);
+        }
+      }
+    }
+
+    function renderAccountControlPanel(state) {
+      const profiles = state?.profiles || [];
+      const hasActiveProfileField = Boolean(state && Object.prototype.hasOwnProperty.call(state, 'activeProfile'));
+      const fallbackProfile = !hasActiveProfileField
+        ? (profiles.find((p) => p.isActiveProfile) ||
+            profiles.find((p) => p.accountStatus !== 'banned' && p.accountStatus !== 'limit') ||
+            profiles[0] ||
+            null)
+        : null;
+      const activeName = state?.activeProfile || fallbackProfile?.name || '';
+      const activeObj = profiles.find((p) => p.name === activeName) || fallbackProfile || null;
+      const dailyLimit =
+        state?.pacing?.dailyLimitPerAccount ||
+        activeObj?.maxPostsPerDay ||
+        state?.config?.maxPostsPerAccountPerDay ||
+        150;
+      const relayEnabled = (state?.pacing?.relayEnabled ?? state?.config?.relayEnabled) !== false;
+      const shiftMaxPosts = state?.pacing?.shiftMaxPosts || state?.config?.shiftMaxPosts || 45;
+      const batchCooldownMinutes =
+        state?.pacing?.batchCooldownMinutes ?? state?.config?.batchCooldownMinutes ?? 60;
+
+      const dotEl = el('active-account-dot');
+      const titleEl = el('active-account-title');
+      const metaEl = el('active-account-meta');
+      const quotaFillEl = el('active-account-quota-fill');
+      const quotaTextEl = el('active-account-quota-text');
+      const standbyEl = el('standby-accounts-summary');
+      const shiftSummaryEl = el('active-account-shift-summary');
+
+      const standbyCount = profiles.filter((p) => {
+        if (p.name === activeName) return false;
+        const st = p.accountStatus || 'standby';
+        return st === 'standby';
+      }).length;
+      const coolingCount = profiles.filter((p) => (p.accountStatus || '') === 'cooling').length;
+
+      if (standbyEl) {
+        standbyEl.textContent =
+          coolingCount > 0
+            ? `${standbyCount} akun cadangan siaga · ${coolingCount} istirahat`
+            : `${standbyCount} akun cadangan siaga`;
+      }
+
+      if (shiftSummaryEl) {
+        if (relayEnabled) {
+          const shiftPosts = Number(activeObj?.shiftPostCount || 0);
+          shiftSummaryEl.textContent = `Shift: ${shiftPosts}/${shiftMaxPosts} grup • Estafet otomatis aktif`;
+        } else {
+          shiftSummaryEl.textContent = `Estafet nonaktif • Istirahat kloter ${batchCooldownMinutes} mnt`;
+        }
+      }
+
+      if (activeObj) {
+        const postsToday = Number(activeObj.postsToday || 0);
+        const acctLimit = activeObj.maxPostsPerDay || dailyLimit;
+        const pct = acctLimit > 0 ? Math.min(100, Math.round((postsToday / acctLimit) * 100)) : 0;
+        const dotCls = !activeObj.hasProfileDir
+          ? 'dot-warn'
+          : activeObj.accountStatus === 'banned' || activeObj.status === 'CHECKPOINT' || activeObj.status === 'AUTH_EXPIRED'
+            ? 'dot-err'
+            : postsToday >= acctLimit || activeObj.accountStatus === 'limit'
+              ? 'dot-warn'
+              : 'dot-ok';
+
+        if (dotEl) dotEl.className = `dot ${dotCls}`;
+        if (titleEl) titleEl.textContent = activeObj.name;
+        const identityParts = [activeObj.fbName, activeObj.fbEmail || (activeObj.fbUsername ? `@${activeObj.fbUsername}` : '')]
+          .filter(Boolean);
+        if (metaEl) {
+          metaEl.textContent =
+            identityParts.length > 0
+              ? identityParts.join(' · ')
+              : activeObj.hasProfileDir
+                ? 'Profil siap dipakai'
+                : 'Belum login';
+        }
+        if (quotaFillEl) quotaFillEl.style.width = `${pct}%`;
+        if (quotaTextEl) quotaTextEl.textContent = `${postsToday} / ${acctLimit} grup hari ini`;
+      } else {
+        if (dotEl) dotEl.className = 'dot dot-err';
+        if (titleEl) titleEl.textContent = coolingCount > 0 ? 'Semua akun istirahat' : 'Tidak ada akun aktif';
+        if (metaEl) {
+          metaEl.textContent =
+            coolingCount > 0
+              ? 'Menunggu akun selesai istirahat atau klik Bangunkan di pengaturan'
+              : 'Aktifkan atau reset akun di pengaturan cadangan';
+        }
+        if (quotaFillEl) quotaFillEl.style.width = '0%';
+        if (quotaTextEl) quotaTextEl.textContent = `0 / ${dailyLimit} grup hari ini`;
+      }
+
+      const chainList = el('account-chain-list');
+      if (chainList) {
+        if (profiles.length === 0) {
+          chainList.innerHTML = '<div class="empty-state">Belum ada akun terdaftar.</div>';
+        } else {
+          chainList.innerHTML = profiles
+            .map((p) => {
+              const acctStatus = p.accountStatus || (p.name === activeName ? 'active' : 'standby');
+              const isActive = acctStatus === 'active' && p.name === activeName;
+              const isCooling = acctStatus === 'cooling';
+              const isBanned = acctStatus === 'banned';
+              const isLimit = acctStatus === 'limit';
+              const wakeTime = p.cooldownUntil ? formatTimeShort(p.cooldownUntil) : '';
+              const statusLabel = isActive
+                ? 'AKTIF'
+                : isCooling
+                  ? wakeTime
+                    ? `ISTIRAHAT (s/d ${wakeTime})`
+                    : 'ISTIRAHAT'
+                  : isBanned
+                    ? 'BANNED'
+                    : isLimit
+                      ? 'LIMIT'
+                      : 'SIAP ESTAFET';
+              const dotCls = isActive
+                ? p.hasProfileDir
+                  ? 'dot-ok'
+                  : 'dot-warn'
+                : isCooling
+                  ? 'dot-warn'
+                  : isBanned
+                    ? 'dot-err'
+                    : isLimit
+                      ? 'dot-warn'
+                      : 'dot-idle';
+
+              const identity = [p.fbName, p.fbEmail || (p.fbUsername ? `@${p.fbUsername}` : '')]
+                .filter(Boolean)
+                .join(' · ') || (p.hasProfileDir ? 'Profil tersimpan' : 'Belum login');
+              const quotaInfo = `${p.postsToday || 0}/${p.maxPostsPerDay || dailyLimit} grup`;
+              const reasonHtml =
+                (isBanned || isLimit) && p.accountStatusReason
+                  ? `<div class="account-chain-reason">${escapeHtml(p.accountStatusReason)}</div>`
+                  : '';
+
+              const actionsHtml = [];
+              if (!isActive) {
+                actionsHtml.push(
+                  `<button type="button" data-activate-profile="${escapeHtml(p.name)}" class="btn-secondary chain-activate-btn" style="height: 30px; padding: 0 10px; font-size: 12.5px;">Jadikan Aktif</button>`
+                );
+              }
+              if (isCooling) {
+                actionsHtml.push(
+                  `<button type="button" data-reset-profile="${escapeHtml(p.name)}" class="btn-link-sm chain-reset-btn">Bangunkan</button>`
+                );
+              } else if (isBanned || isLimit) {
+                actionsHtml.push(
+                  `<button type="button" data-reset-profile="${escapeHtml(p.name)}" class="btn-link-sm chain-reset-btn">Reset</button>`
+                );
+              }
+
+              return `
+                <div class="account-chain-row" title="${escapeHtml(buildProfileTooltip(p))}">
+                  <div class="account-chain-info">
+                    <div class="account-chain-title">
+                      <span class="dot ${dotCls}"></span>
+                      <span>${escapeHtml(p.name)}</span>
+                      <span class="muted" style="font-weight: 400; font-size: 12.5px;">· ${escapeHtml(statusLabel)}</span>
+                    </div>
+                    <div class="account-chain-sub tabular">${escapeHtml(identity)} · ${escapeHtml(quotaInfo)}</div>
+                    ${reasonHtml}
+                  </div>
+                  ${actionsHtml.length > 0 ? `<div class="account-chain-actions">${actionsHtml.join('')}</div>` : ''}
+                </div>
+              `;
+            })
+            .join('');
+        }
+      }
+
+      syncPacingInputsFromState(state);
+      updateProfileLoginWarning();
+      updateSubmitButtonLabel();
+    }
+
+    // Event delegation for account chain actions
+    el('account-chain-list').addEventListener('click', async (e) => {
+      const activateBtn = e.target.closest('.chain-activate-btn');
+      if (activateBtn) {
+        const name = activateBtn.getAttribute('data-activate-profile');
+        if (!name) return;
+        activateBtn.disabled = true;
+        try {
+          const res = await postJson(`/api/accounts/${encodeURIComponent(name)}/activate`, {});
+          if (res.state) renderState(res.state);
+          showToast(`Akun utama aktif: ${name}`);
+        } catch (err) {
+          showToast(err.message || 'Gagal mengaktifkan akun', 'error');
+          activateBtn.disabled = false;
+        }
+        return;
+      }
+
+      const resetBtn = e.target.closest('.chain-reset-btn');
+      if (resetBtn) {
+        const name = resetBtn.getAttribute('data-reset-profile');
+        if (!name) return;
+        const wasWakeAction = resetBtn.textContent.trim() === 'Bangunkan';
+        resetBtn.disabled = true;
+        try {
+          const res = await postJson(`/api/accounts/${encodeURIComponent(name)}/reset`, {});
+          if (res.state) renderState(res.state);
+          showToast(wasWakeAction ? `${name} dibangunkan` : `Status ${name} direset`);
+        } catch (err) {
+          showToast(err.message || 'Gagal mereset status akun', 'error');
+          resetBtn.disabled = false;
+        }
+      }
+    });
+
+    function openAccountsModal() {
+      el('accounts-modal')?.classList.remove('hidden');
+    }
+
+    function closeAccountsModal() {
+      el('accounts-modal')?.classList.add('hidden');
+    }
+
+    el('btn-open-accounts-modal').addEventListener('click', openAccountsModal);
+    el('btn-close-accounts-modal').addEventListener('click', closeAccountsModal);
+    el('btn-done-accounts-modal').addEventListener('click', closeAccountsModal);
+
+    // Groups
+    function getFilteredSavedGroups() {
+      const query = (el('group-search-input')?.value || '').trim().toLowerCase();
+      if (!query) {
+        return savedGroups;
+      }
+      return savedGroups.filter(
+        (g) =>
+          (g.name || '').toLowerCase().includes(query) ||
+          (g.url || '').toLowerCase().includes(query) ||
+          (g.restrictedReason || '').toLowerCase().includes(query) ||
+          (g.restrictedReason ? 'tidak bisa post (dibatasi admin)'.includes(query) : false)
+      );
+    }
+
+    function getSelectedSavedGroups() {
+      return savedGroups.filter((g) => selectedSavedGroupUrls.has(g.url));
+    }
+
+    function getTargetGroupUrls() {
+      const urls = [];
+      const seen = new Set();
+      for (const g of savedGroups) {
+        if (selectedSavedGroupUrls.has(g.url) && !seen.has(g.url)) {
+          seen.add(g.url);
+          urls.push(g.url);
+        }
+      }
+      return urls;
+    }
+
+    function renderSavedGroupsList() {
+      const container = el('saved-groups-list');
+      if (!container) return;
+
+      if (savedGroups.length === 0) {
+        container.innerHTML = '<div class="empty-state">Belum ada grup tersimpan. Klik + Import Massal atau + Tambah.</div>';
+        updateSubmitButtonLabel();
+        return;
+      }
+
+      const filteredGroups = getFilteredSavedGroups();
+      if (filteredGroups.length === 0) {
+        container.innerHTML = '<div class="empty-state">Tidak ada grup yang cocok dengan pencarian.</div>';
+        updateSubmitButtonLabel();
+        return;
+      }
+
+      container.innerHTML = filteredGroups
+        .map((g) => {
+          const checked = selectedSavedGroupUrls.has(g.url);
+          const joined = Array.isArray(g.joinedProfiles) ? g.joinedProfiles : [];
+          const pending = Array.isArray(g.pendingProfiles) ? g.pendingProfiles : [];
+          const notJoined = Array.isArray(g.notJoinedProfiles) ? g.notJoinedProfiles : [];
+          const restrictedReason =
+            typeof g.restrictedReason === 'string' ? g.restrictedReason.trim() : '';
+          const noteParts = [];
+          const tooltipParts = [];
+          if (joined.length > 0) {
+            const txt = `Sudah join: ${joined.join(', ')}`;
+            noteParts.push(txt);
+            tooltipParts.push(txt);
+          }
+          if (pending.length > 0) {
+            const txt = `Menunggu ACC: ${pending.join(', ')}`;
+            noteParts.push(txt);
+            tooltipParts.push(txt);
+          }
+          if (notJoined.length > 0) {
+            const txt = `Belum join: ${notJoined.join(', ')}`;
+            noteParts.push(txt);
+            tooltipParts.push(txt);
+          }
+          if (restrictedReason) {
+            noteParts.push('Tidak bisa post (dibatasi admin)');
+            tooltipParts.push(`Tidak bisa post (dibatasi admin): ${restrictedReason}`);
+          }
+          const membershipHtml =
+            noteParts.length > 0
+              ? `<span class="group-membership" title="${escapeHtml(tooltipParts.join(' · '))}">${escapeHtml(noteParts.join(' · '))}</span>`
+              : '';
+          const resetBtnHtml =
+            joined.length > 0 || pending.length > 0 || notJoined.length > 0 || Boolean(restrictedReason)
+              ? `<button type="button" data-reset-group-id="${escapeHtml(g.id)}" class="group-reset-btn reset-group-membership-btn">Reset join</button>`
+              : '';
+
+          return `
+            <div class="group-row" title="${escapeHtml(cleanGroupUrl(g.url))}">
+              <label class="group-label">
+                <input
+                  type="checkbox"
+                  class="saved-group-checkbox"
+                  value="${escapeHtml(g.url)}"
+                  ${checked ? 'checked' : ''}
+                />
+                <span class="group-text">
+                  <span class="group-name">${escapeHtml(g.name)}</span>
+                  ${membershipHtml}
+                </span>
+              </label>
+              <div class="group-row-actions">
+                ${resetBtnHtml}
+                <button
+                  type="button"
+                  data-delete-group-id="${escapeHtml(g.id)}"
+                  title="Hapus grup"
+                  class="icon-x delete-saved-group-btn"
+                >&times;</button>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      updateSubmitButtonLabel();
+    }
+
+    // Event delegation for saved groups list
+    el('saved-groups-list').addEventListener('change', (e) => {
+      const cb = e.target.closest('.saved-group-checkbox');
+      if (!cb) return;
+      if (cb.checked) {
+        selectedSavedGroupUrls.add(cb.value);
+      } else {
+        selectedSavedGroupUrls.delete(cb.value);
+      }
+      updateSubmitButtonLabel();
+    });
+
+    el('saved-groups-list').addEventListener('click', async (e) => {
+      const resetBtn = e.target.closest('.reset-group-membership-btn');
+      if (resetBtn) {
+        const id = resetBtn.getAttribute('data-reset-group-id');
+        if (!id) return;
+        resetBtn.disabled = true;
+        try {
+          const data = await postJson(`/api/groups/${encodeURIComponent(id)}/reset-membership`);
+          savedGroups = Array.isArray(data.groups) ? data.groups : savedGroups;
+          renderSavedGroupsList();
+          showToast('Status join direset');
+        } catch (err) {
+          showToast(err.message || 'Gagal mereset status join', 'error');
+          resetBtn.disabled = false;
+        }
+        return;
+      }
+
+      const deleteBtn = e.target.closest('.delete-saved-group-btn');
+      if (deleteBtn) {
+        const id = deleteBtn.getAttribute('data-delete-group-id');
+        if (!id) return;
+        const targetGroup = savedGroups.find((item) => item.id === id);
+        const groupLabel = targetGroup?.name || id;
+        if (!window.confirm(`Hapus grup "${groupLabel}"?`)) {
+          return;
+        }
+        deleteBtn.disabled = true;
+        try {
+          const res = await fetch(`/api/groups/${encodeURIComponent(id)}`, { method: 'DELETE' });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+          savedGroups = Array.isArray(data.groups) ? data.groups : [];
+          const validUrls = new Set(savedGroups.map((item) => item.url));
+          for (const url of Array.from(selectedSavedGroupUrls)) {
+            if (!validUrls.has(url)) selectedSavedGroupUrls.delete(url);
+          }
+          renderSavedGroupsList();
+          showToast('Grup dihapus');
+        } catch (err) {
+          showToast(err.message || 'Gagal menghapus grup', 'error');
+          deleteBtn.disabled = false;
+        }
+      }
+    });
+
+    async function loadSavedGroups() {
+      try {
+        const res = await fetch('/api/groups');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        savedGroups = Array.isArray(data.groups) ? data.groups : [];
+        const validUrls = new Set(savedGroups.map((item) => item.url));
+        for (const url of Array.from(selectedSavedGroupUrls)) {
+          if (!validUrls.has(url)) selectedSavedGroupUrls.delete(url);
+        }
+        if (!savedGroupsInitialized && savedGroups.length > 0) {
+          savedGroupsInitialized = true;
+          selectedSavedGroupUrls.add(savedGroups[0].url);
+        }
+        renderSavedGroupsList();
+      } catch (err) {
+        showToast(err.message || 'Gagal memuat grup', 'warn');
+      }
+    }
+
+    function updateGroupQuickActionButtons() {
+      const selectAllBtn = el('btn-select-all-groups');
+      const resetBtn = el('btn-reset-groups');
+      const deleteSelectedBtn = el('btn-delete-selected-groups');
+      const deleteAllBtn = el('btn-delete-all-groups');
+      const counterEl = el('groups-selected-counter');
+      const visibleGroups = getFilteredSavedGroups();
+      const selectedCount = getTargetGroupUrls().length;
+      const allVisibleSelected =
+        visibleGroups.length > 0 &&
+        visibleGroups.every((g) => selectedSavedGroupUrls.has(g.url));
+
+      if (counterEl) {
+        counterEl.textContent = `Grup Tujuan (${selectedCount} dipilih)`;
+      }
+      if (selectAllBtn) {
+        selectAllBtn.disabled = visibleGroups.length === 0 || allVisibleSelected;
+      }
+      if (resetBtn) {
+        resetBtn.disabled = selectedCount === 0;
+      }
+      if (deleteSelectedBtn) {
+        deleteSelectedBtn.classList.toggle('hidden', selectedCount === 0);
+        deleteSelectedBtn.disabled = selectedCount === 0;
+      }
+      if (deleteAllBtn) {
+        deleteAllBtn.classList.toggle('hidden', savedGroups.length === 0);
+        deleteAllBtn.disabled = savedGroups.length === 0;
+      }
+    }
+
+    function getSelectedPlatforms() {
+      const platforms = [];
+      document.querySelectorAll('.platform-checkbox').forEach((cb) => {
+        if (cb.checked) platforms.push(cb.value);
+      });
+      return platforms;
+    }
+
+    function updatePlatformDependentUi() {
+      const selected = getSelectedPlatforms();
+      const hasFb = selected.includes('facebook_group');
+      const hasThreads = selected.includes('threads');
+      const hasReels = selected.includes('instagram_reels');
+
+      document.querySelectorAll('.platform-checkbox').forEach((cb) => {
+        cb.closest('.platform-tile')?.classList.toggle('selected', cb.checked);
+      });
+
+      el('groups-field-block')?.classList.toggle('hidden', !hasFb);
+
+      const mediaLabelEl = el('media-field-label');
+      const dropLabelEl = el('media-dropzone-label');
+      const fileInputEl = el('job-images-input');
+
+      if (hasReels && !hasFb && !hasThreads) {
+        if (mediaLabelEl) mediaLabelEl.textContent = '2. Video Unit (MP4/MOV)';
+        if (dropLabelEl) dropLabelEl.textContent = 'Klik atau seret video MP4 / MOV / WEBM (maks 100 MB)';
+        if (fileInputEl) fileInputEl.setAttribute('accept', '.mp4,.mov,.webm,video/mp4,video/quicktime,video/webm');
+      } else if (hasThreads || hasReels) {
+        if (mediaLabelEl) mediaLabelEl.textContent = '2. Foto / Video Unit';
+        if (dropLabelEl) dropLabelEl.textContent = 'Klik, seret foto/video (.mp4/.mov), atau tekan Ctrl+V';
+        if (fileInputEl) {
+          fileInputEl.setAttribute(
+            'accept',
+            '.jpg,.jpeg,.png,.webp,.mp4,.mov,.webm,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm'
+          );
+        }
+      } else {
+        if (mediaLabelEl) mediaLabelEl.textContent = '2. Foto / Video Unit';
+        if (dropLabelEl) dropLabelEl.textContent = 'Klik, seret foto/video ke sini, atau tekan Ctrl+V';
+        if (fileInputEl) {
+          fileInputEl.setAttribute(
+            'accept',
+            '.jpg,.jpeg,.png,.webp,.mp4,.mov,.webm,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm'
+          );
+        }
+      }
+
+      updateSubmitButtonLabel();
+    }
+
+    function updateSubmitButtonLabel() {
+      updateGroupQuickActionButtons();
+      const btn = el('btn-submit-job');
+      if (!btn || btn.dataset.submitting === 'true') return;
+      const selectedProfiles = getSelectedJobProfiles();
+      const selectedPlatforms = getSelectedPlatforms();
+      const targetGroupUrls = getTargetGroupUrls();
+      const autoJoin = Boolean(el('auto-join-if-needed')?.checked);
+
+      let total = 0;
+      const hasFb = selectedPlatforms.includes('facebook_group');
+      const hasThreads = selectedPlatforms.includes('threads');
+      const hasReels = selectedPlatforms.includes('instagram_reels');
+
+      if (hasFb) {
+        if (autoJoin) {
+          total += selectedProfiles.length * targetGroupUrls.length;
+        } else {
+          const groupByUrl = new Map(savedGroups.map((g) => [g.url, g]));
+          for (const profileName of selectedProfiles) {
+            for (const groupUrl of targetGroupUrls) {
+              const g = groupByUrl.get(groupUrl);
+              const notJoined = Array.isArray(g?.notJoinedProfiles) ? g.notJoinedProfiles : [];
+              const pending = Array.isArray(g?.pendingProfiles) ? g.pendingProfiles : [];
+              if (!notJoined.includes(profileName) && !pending.includes(profileName)) {
+                total++;
+              }
+            }
+          }
+        }
+      }
+      if (hasThreads) {
+        total += selectedProfiles.length;
+      }
+      if (hasReels) {
+        total += selectedProfiles.length;
+      }
+
+      const unitWord = hasFb && !hasThreads && !hasReels ? 'Grup' : 'Target';
+      btn.textContent = `Masukkan ${total} ${unitWord} ke Antrean`;
+    }
+
+    // Media (Images & Videos)
+    function isAllowedImageFile(file) {
+      if (!file) return false;
+      const mimeOk = file.type ? ALLOWED_IMAGE_MIME.has(file.type.toLowerCase()) : false;
+      const extOk = file.name ? ALLOWED_IMAGE_EXT.test(file.name) : false;
+      return mimeOk || extOk;
+    }
+
+    function isAllowedVideoFile(file) {
+      if (!file) return false;
+      const mimeOk = file.type ? ALLOWED_VIDEO_MIME.has(file.type.toLowerCase()) : false;
+      const extOk = file.name ? ALLOWED_VIDEO_EXT.test(file.name) : false;
+      return mimeOk || extOk;
+    }
+
+    function isAllowedMediaFile(file) {
+      return isAllowedImageFile(file) || isAllowedVideoFile(file);
+    }
+
+    function renderImagePreviews() {
+      selectedPreviewUrls.forEach((url) => URL.revokeObjectURL(url));
+      selectedPreviewUrls = [];
+
+      const countEl = el('image-count-badge');
+      const clearBtn = el('btn-clear-images');
+      const grid = el('image-preview-grid');
+
+      countEl.textContent = `${selectedImageFiles.length}/${MAX_UPLOAD_FILES}`;
+      if (selectedImageFiles.length === 0) {
+        clearBtn.classList.add('hidden');
+        grid.classList.add('hidden');
+        grid.innerHTML = '';
+        return;
+      }
+
+      clearBtn.classList.remove('hidden');
+      grid.classList.remove('hidden');
+
+      grid.innerHTML = selectedImageFiles
+        .map((file, idx) => {
+          const objUrl = URL.createObjectURL(file);
+          selectedPreviewUrls.push(objUrl);
+          const isVideo = isAllowedVideoFile(file);
+          const mediaHtml = isVideo
+            ? `<video src="${objUrl}" muted playsinline preload="metadata"></video><span class="media-type-tag">VID</span>`
+            : `<img src="${objUrl}" alt="${escapeHtml(file.name)}" />`;
+          return `
+            <div class="image-thumb">
+              ${mediaHtml}
+              <button
+                type="button"
+                data-remove-idx="${idx}"
+                title="Hapus media"
+                class="image-remove remove-image-btn"
+              >&times;</button>
+            </div>
+          `;
+        })
+        .join('');
+
+      grid.querySelectorAll('.remove-image-btn').forEach((btn) => {
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const idx = Number.parseInt(btn.getAttribute('data-remove-idx') || '-1', 10);
+          if (idx >= 0 && idx < selectedImageFiles.length) {
+            selectedImageFiles.splice(idx, 1);
+            renderImagePreviews();
+          }
+        });
+      });
+    }
+
+    function appendImageFiles(incomingFiles, sourceLabel) {
+      const files = Array.from(incomingFiles || []);
+      if (files.length === 0) return;
+
+      let added = 0;
+      let rejectedType = 0;
+      let rejectedLimit = 0;
+
+      for (const file of files) {
+        if (!isAllowedMediaFile(file)) {
+          rejectedType++;
+          continue;
+        }
+        if (selectedImageFiles.length >= MAX_UPLOAD_FILES) {
+          rejectedLimit++;
+          continue;
+        }
+        selectedImageFiles.push(file);
+        added++;
+      }
+
+      if (added > 0) {
+        renderImagePreviews();
+        if (sourceLabel === 'paste') {
+          showToast(`${added} media ditambahkan`);
+        }
+      }
+      if (rejectedType > 0) {
+        showToast('Format didukung: .jpg, .png, .webp, .mp4, .mov, .webm', 'warn');
+      }
+      if (rejectedLimit > 0) {
+        showToast(`Maksimal ${MAX_UPLOAD_FILES} file media`, 'warn');
+      }
+    }
+
+    // Templates Dropdown & Caption
+    function updateCaptionFeedback() {
+      const text = el('job-caption')?.value || '';
+      el('caption-char-count').textContent = String(text.length);
+
+      const hintEl = el('caption-placeholder-hint');
+      if (!hintEl) return;
+      const matches = text.match(/\[[A-Z0-9\s/]+\]/g);
+      const uniqueMarkers = matches ? Array.from(new Set(matches)) : [];
+      if (uniqueMarkers.length > 0) {
+        hintEl.textContent = `Lengkapi/hapus tanda kurung: ${uniqueMarkers.join(', ')}`;
+        hintEl.classList.remove('hidden');
+      } else {
+        hintEl.textContent = '';
+        hintEl.classList.add('hidden');
+      }
+    }
+
+    function renderTemplateSelect() {
+      const select = el('template-select');
+      if (!select) return;
+
+      const opts = ['<option value="">Gaya template...</option>'];
+      for (const tpl of captionTemplates) {
+        const label = TEMPLATE_LABEL_MAP[tpl.id] || tpl.shortLabel || tpl.id;
+        opts.push(`<option value="${escapeHtml(tpl.id)}">${escapeHtml(label)}</option>`);
+      }
+      if (captionTemplates.length > 0) {
+        opts.push('<option value="__random__">Acak gaya</option>');
+      }
+      select.innerHTML = opts.join('');
+      select.value = activeTemplateId || '';
+    }
+
+    function applyCaptionTemplate(tpl) {
+      activeTemplateId = tpl.id;
+      const textarea = el('job-caption');
+      textarea.value = tpl.template;
+      invalidateCustomVariations();
+      updateCaptionFeedback();
+      renderTemplateSelect();
+      textarea.focus();
+    }
+
+    el('template-select').addEventListener('change', (e) => {
+      const val = e.target.value;
+      if (!val) {
+        activeTemplateId = null;
+        return;
+      }
+      if (val === '__random__') {
+        const pool = activeTemplateId
+          ? captionTemplates.filter((item) => item.id !== activeTemplateId)
+          : captionTemplates;
+        const candidates = pool.length > 0 ? pool : captionTemplates;
+        const picked = candidates[Math.floor(Math.random() * candidates.length)];
+        if (picked) applyCaptionTemplate(picked);
+        return;
+      }
+      const tpl = captionTemplates.find((item) => item.id === val);
+      if (tpl) applyCaptionTemplate(tpl);
+    });
+
+    async function loadTemplates() {
+      try {
+        const res = await fetch('/api/templates');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        captionTemplates = Array.isArray(data.templates) ? data.templates : [];
+        renderTemplateSelect();
+      } catch (err) {
+        showToast(err.message || 'Gagal memuat template', 'warn');
+      }
+    }
+
+    // Variations Modal
+    function invalidateCustomVariations() {
+      customVariationsSaved = false;
+      accountVariationsData = [];
+      accountVariationDrafts = {};
+    }
+
+    function openVariationsModal() {
+      el('variations-modal').classList.remove('hidden');
+    }
+
+    function closeVariationsModal() {
+      el('variations-modal').classList.add('hidden');
+    }
+
+    function renderVariationsModalBody() {
+      const body = el('variations-modal-body');
+
+      if (!accountVariationsData || accountVariationsData.length === 0) {
+        body.innerHTML = '<div class="empty-state">Belum ada variasi yang dibuat.</div>';
+        return;
+      }
+
+      body.innerHTML = accountVariationsData
+        .map((item, idx) => {
+          const key = item.profileName || `Variasi ${idx + 1}`;
+          const styleLabel = item?.styleLabel || `Variasi ${idx + 1}`;
+          const val = accountVariationDrafts[key] ?? item?.caption ?? el('job-caption').value.trim();
+          accountVariationDrafts[key] = val;
+          return `
+            <div class="variation-item">
+              <div class="variation-item-head">
+                <span class="section-title">${escapeHtml(key)}</span>
+                <span class="muted" style="font-size: 12px;">${escapeHtml(styleLabel)} · <span data-var-count="${escapeHtml(key)}" class="tabular">${val.length}</span></span>
+              </div>
+              <textarea
+                data-account-variation="${escapeHtml(key)}"
+                class="textarea variation-textarea account-variation-textarea"
+              >${escapeHtml(val)}</textarea>
+            </div>
+          `;
+        })
+        .join('');
+
+      body.querySelectorAll('.account-variation-textarea').forEach((ta) => {
+        ta.addEventListener('input', () => {
+          const name = ta.getAttribute('data-account-variation');
+          if (!name) return;
+          accountVariationDrafts[name] = ta.value;
+          const countEl = body.querySelector(`[data-var-count="${CSS.escape(name)}"]`);
+          if (countEl) countEl.textContent = String(ta.value.length);
+        });
+      });
+    }
+
+    async function fetchAndShowVariations() {
+      setJobFormError('');
+      const baseCaption = el('job-caption').value.trim();
+      const selectedProfiles = getSelectedJobProfiles();
+
+      if (!baseCaption) {
+        setJobFormError('Caption tidak boleh kosong.');
+        return;
+      }
+
+      const btn = el('btn-preview-variations');
+      const regenBtn = el('btn-regenerate-variations');
+      btn.disabled = true;
+      regenBtn.disabled = true;
+
+      try {
+        const selectedPlatforms = getSelectedPlatforms();
+        const targetGroupsCount = getTargetGroupUrls().length;
+        const previewCount = Math.min(5, Math.max(3, targetGroupsCount || 3));
+        btn.textContent = 'Meracik...';
+        regenBtn.textContent = 'Meracik...';
+        const data = await postJson('/api/ai/variations', {
+          caption: baseCaption,
+          profiles: selectedProfiles,
+          count: previewCount,
+          platform: selectedPlatforms.length === 1 ? selectedPlatforms[0] : 'facebook_group',
+        });
+        lastVariationsSource = data.source === 'ai' ? 'ai' : 'template';
+        const modalTitleEl = el('variations-modal-title');
+        if (modalTitleEl) {
+          modalTitleEl.textContent =
+            lastVariationsSource === 'ai'
+              ? 'Preview Variasi · Hermes AI'
+              : 'Preview Variasi · Variasi lokal';
+        }
+        accountVariationsData = Array.isArray(data.variations) ? data.variations : [];
+        accountVariationDrafts = {};
+        for (let i = 0; i < accountVariationsData.length; i++) {
+          const item = accountVariationsData[i];
+          const key = item.profileName || `Variasi ${i + 1}`;
+          accountVariationDrafts[key] = item.caption;
+        }
+        renderVariationsModalBody();
+        openVariationsModal();
+        if (data.warning) {
+          showToast(data.warning, 'warn');
+        }
+      } catch (err) {
+        showToast(err.message || 'Gagal membuat variasi', 'error');
+      } finally {
+        btn.disabled = false;
+        regenBtn.disabled = false;
+        btn.textContent = 'Preview variasi';
+        regenBtn.textContent = 'Acak ulang';
+      }
+    }
+
+    // Hermes AI Status, API Key Modal & Copywriter
+    function renderAiStatus() {
+      const btn = el('btn-ai-status');
+      const dot = el('ai-status-dot');
+      const modalStatusEl = el('ai-key-modal-status');
+
+      const configured = Boolean(aiStatus?.configured);
+      const modelName = aiStatus?.model || 'gemini-3.5-flash-lite';
+
+      if (btn) {
+        btn.title = configured
+          ? `Hermes AI aktif (${modelName}) — klik untuk ubah API key`
+          : 'Hermes AI belum dikonfigurasi — klik untuk isi GEMINI_API_KEY';
+      }
+      if (dot) {
+        dot.className = configured ? 'dot dot-ok' : 'dot dot-idle';
+      }
+      if (modalStatusEl) {
+        modalStatusEl.textContent = configured
+          ? `Status: aktif (${modelName})`
+          : 'Status: belum ada GEMINI_API_KEY (mode fallback template lokal aktif).';
+      }
+    }
+
+    async function loadAiStatus() {
+      try {
+        const res = await fetch('/api/ai/status');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return;
+        aiStatus = {
+          configured: Boolean(data.configured),
+          model: data.model || 'gemini-3.5-flash-lite',
+        };
+        renderAiStatus();
+      } catch {
+        // Ignore transient status fetch errors.
+      }
+    }
+
+    function openAiKeyModal() {
+      renderAiStatus();
+      const input = el('ai-api-key-input');
+      const errEl = el('ai-key-error');
+      if (errEl) {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+      }
+      if (input) {
+        input.value = '';
+      }
+      el('ai-key-modal')?.classList.remove('hidden');
+      setTimeout(() => input?.focus(), 10);
+    }
+
+    function closeAiKeyModal() {
+      el('ai-key-modal')?.classList.add('hidden');
+    }
+
+    async function saveAiKey() {
+      const input = el('ai-api-key-input');
+      const errEl = el('ai-key-error');
+      const saveBtn = el('btn-save-ai-key');
+      const apiKey = (input?.value || '').trim();
+
+      if (errEl) {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+      }
+      if (!apiKey) {
+        if (errEl) {
+          errEl.textContent = 'GEMINI_API_KEY tidak boleh kosong.';
+          errEl.classList.remove('hidden');
+        }
+        return;
+      }
+
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Menyimpan...';
+      }
+      try {
+        const data = await postJson('/api/ai/key', { apiKey });
+        aiStatus = {
+          configured: Boolean(data.configured),
+          model: data.model || 'gemini-3.5-flash-lite',
+        };
+        renderAiStatus();
+        closeAiKeyModal();
+        showToast('GEMINI_API_KEY disimpan');
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = err.message || 'Gagal menyimpan API key.';
+          errEl.classList.remove('hidden');
+        }
+      } finally {
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Simpan';
+        }
+      }
+    }
+
+    function renderAiPlatformSwitcher() {
+      const container = el('ai-platform-switcher');
+      if (!container) return;
+
+      if (!lastSmartPostCaptions) {
+        container.innerHTML = '';
+        container.classList.add('hidden');
+        return;
+      }
+
+      const items = [
+        { key: 'main', label: 'Utama' },
+        { key: 'facebook_group', label: 'Grup FB' },
+        { key: 'threads', label: 'Threads' },
+        { key: 'instagram_reels', label: 'Reels IG' },
+      ].filter((item) => Boolean(lastSmartPostCaptions[item.key]?.trim()));
+
+      if (items.length <= 1) {
+        container.innerHTML = '';
+        container.classList.add('hidden');
+        return;
+      }
+
+      container.classList.remove('hidden');
+      container.innerHTML = items
+        .map((item) => {
+          const activeCls = activeAiCaptionKey === item.key ? 'active' : '';
+          return `<button type="button" data-ai-caption-key="${escapeHtml(item.key)}" class="pill-btn ai-caption-switch-btn ${activeCls}">${escapeHtml(item.label)}</button>`;
+        })
+        .join('');
+
+      container.querySelectorAll('.ai-caption-switch-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const key = btn.getAttribute('data-ai-caption-key');
+          if (!key || !lastSmartPostCaptions?.[key]) return;
+          activeAiCaptionKey = key;
+          el('job-caption').value = lastSmartPostCaptions[key];
+          activeTemplateId = null;
+          renderTemplateSelect();
+          invalidateCustomVariations();
+          updateCaptionFeedback();
+          renderAiPlatformSwitcher();
+        });
+      });
+    }
+
+    async function generateWithHermesAi() {
+      const promptInput = el('ai-prompt-input');
+      const errEl = el('ai-prompt-error');
+      const btn = el('btn-ai-generate');
+      const prompt = (promptInput?.value || '').trim();
+
+      if (errEl) {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+      }
+      if (!prompt) {
+        if (errEl) {
+          errEl.textContent = 'Tulis poin unit atau perintah terlebih dahulu.';
+          errEl.classList.remove('hidden');
+        }
+        promptInput?.focus();
+        return;
+      }
+
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Meracik...';
+      }
+
+      try {
+        const data = await postJson('/api/ai/generate', {
+          prompt,
+          platforms: getSelectedPlatforms(),
+          nowIso: toLocalIsoWithOffset(new Date()),
+        });
+
+        const suggestedPlatforms = Array.isArray(data.suggestedPlatforms)
+          ? data.suggestedPlatforms.filter((p) => typeof p === 'string' && p.trim())
+          : [];
+
+        if (suggestedPlatforms.length > 0) {
+          const suggestedSet = new Set(suggestedPlatforms);
+          document.querySelectorAll('.platform-checkbox').forEach((cb) => {
+            cb.checked = suggestedSet.has(cb.value);
+          });
+          updatePlatformDependentUi();
+        }
+
+        if (
+          typeof data.suggestedScheduledAt === 'string' &&
+          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(data.suggestedScheduledAt)
+        ) {
+          setScheduleMode('later');
+          const schedInput = el('job-scheduled-at');
+          if (schedInput) {
+            schedInput.value = data.suggestedScheduledAt;
+          }
+        }
+
+        const platformCaptions = data.platformCaptions || {};
+        lastSmartPostCaptions = {
+          main: (data.caption || '').trim(),
+          ...(platformCaptions.facebook_group ? { facebook_group: platformCaptions.facebook_group } : {}),
+          ...(platformCaptions.threads ? { threads: platformCaptions.threads } : {}),
+          ...(platformCaptions.instagram_reels ? { instagram_reels: platformCaptions.instagram_reels } : {}),
+        };
+
+        const currentSelectedPlatforms = getSelectedPlatforms();
+        if (
+          currentSelectedPlatforms.length === 1 &&
+          lastSmartPostCaptions[currentSelectedPlatforms[0]]
+        ) {
+          activeAiCaptionKey = currentSelectedPlatforms[0];
+        } else {
+          activeAiCaptionKey = 'main';
+        }
+
+        const chosenCaption =
+          lastSmartPostCaptions[activeAiCaptionKey] || lastSmartPostCaptions.main || '';
+        el('job-caption').value = chosenCaption;
+        activeTemplateId = null;
+        renderTemplateSelect();
+        invalidateCustomVariations();
+        updateCaptionFeedback();
+        renderAiPlatformSwitcher();
+
+        const notes = [];
+        if (suggestedPlatforms.length > 0) {
+          notes.push(suggestedPlatforms.map((p) => PLATFORM_LABELS[p] || p).join(', '));
+        }
+        if (data.suggestedScheduledAt) {
+          notes.push(`jadwal ${data.suggestedScheduledAt.replace('T', ' ')}`);
+        }
+        const suffix = notes.length > 0 ? ` (${notes.join(' · ')})` : '';
+        if (data.warning) {
+          showToast(`${data.warning}${suffix}`, 'warn');
+        } else {
+          showToast(
+            data.source === 'ai'
+              ? `Caption diracik Hermes AI${suffix}`
+              : `Diracik mode lokal${suffix}`
+          );
+        }
+      } catch (err) {
+        const msg = err.message || 'Gagal meracik caption.';
+        if (errEl) {
+          errEl.textContent = msg;
+          errEl.classList.remove('hidden');
+        }
+        showToast(msg, 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'Racik Caption';
+        }
+      }
+    }
+
+    // Queue Tab
+    function getGroupDisplayName(url) {
+      const found = savedGroups.find((g) => g.url === url);
+      return found ? found.name : cleanGroupUrl(url);
+    }
+
+    function mapJobStatusView(job) {
+      switch (job.uiStatus) {
+        case 'IN_PROGRESS':
+          return { text: 'Berjalan', dot: 'dot-ok', filterGroup: 'PENDING' };
+        case 'SUCCESS':
+          return { text: 'Selesai', dot: 'dot-ok', filterGroup: 'SUCCESS' };
+        case 'FAILED':
+          return { text: 'Gagal', dot: 'dot-err', filterGroup: 'FAILED' };
+        case 'SKIPPED':
+          return { text: 'Dilewati', dot: 'dot-warn', filterGroup: 'FAILED' };
+        case 'QUEUED':
+        default:
+          return { text: 'Menunggu', dot: 'dot-idle', filterGroup: 'PENDING' };
+      }
+    }
+
+    function renderJobs(state) {
+      const container = el('jobs-list');
+      if (!container) return;
+
+      const jobs = state.jobs || [];
+      const profilesByName = new Map((state.profiles || []).map((p) => [p.name, p]));
+      const filtered = jobs.filter((job) => {
+        if (activeQueueFilter === 'ALL') return true;
+        return mapJobStatusView(job).filterGroup === activeQueueFilter;
+      });
+
+      if (filtered.length === 0) {
+        container.innerHTML = '<div class="empty-state">Tidak ada antrean pada filter ini.</div>';
+        return;
+      }
+
+      container.innerHTML = filtered
+        .map((job, idx) => {
+          const st = mapJobStatusView(job);
+          const orderOrTime = job.postedAt
+            ? formatTimeShort(job.postedAt)
+            : job.queueOrder !== null
+              ? `#${job.queueOrder}`
+              : `#${idx + 1}`;
+
+          const actions = [];
+          if (job.beforeScreenshot) {
+            actions.push(`<button type="button" data-shot="${escapeHtml(job.beforeScreenshot)}" data-title="Before — ${escapeHtml(job.profileName)}" class="btn-link-sm shot-btn">Before</button>`);
+          }
+          if (job.afterScreenshot) {
+            actions.push(`<button type="button" data-shot="${escapeHtml(job.afterScreenshot)}" data-title="After — ${escapeHtml(job.profileName)}" class="btn-link-sm shot-btn">After</button>`);
+          }
+          if (job.errorScreenshot) {
+            actions.push(`<button type="button" data-shot="${escapeHtml(job.errorScreenshot)}" data-title="Error — ${escapeHtml(job.profileName)}" class="btn-link-sm shot-btn">Error</button>`);
+          }
+          if (job.uiStatus !== 'QUEUED' && job.uiStatus !== 'IN_PROGRESS') {
+            actions.push(`<button type="button" data-job-id="${escapeHtml(job.id)}" class="btn-link-sm reset-job-btn">Ulang</button>`);
+          }
+          if (job.uiStatus !== 'IN_PROGRESS') {
+            actions.push(`<button type="button" data-job-id="${escapeHtml(job.id)}" class="btn-link-sm delete-job-btn">Hapus</button>`);
+          }
+
+          const note = job.errorMessage || job.skipReason || '';
+          const platformLabel = PLATFORM_LABELS[job.platform || 'facebook_group'] || 'Grup FB';
+          const scheduleHtml =
+            job.scheduledAt && job.uiStatus === 'QUEUED'
+              ? `<span class="job-schedule-meta tabular">Jadwal ${escapeHtml(formatScheduleShort(job.scheduledAt))}</span>`
+              : '';
+          const matchedProfile = profilesByName.get(job.profileName);
+          const profileTooltip = matchedProfile ? buildProfileTooltip(matchedProfile) : '';
+
+          const targetHtml = job.groupUrl
+            ? `<a href="${escapeHtml(job.groupUrl)}" target="_blank" rel="noopener noreferrer" class="job-target-name">${escapeHtml(getGroupDisplayName(job.groupUrl))}</a>`
+            : `<span class="job-target-name">${escapeHtml(platformLabel)}</span>`;
+
+          return `
+            <div class="job-row">
+              <div class="job-row-top">
+                <div class="job-meta-left">
+                  <span class="job-order tabular">${escapeHtml(orderOrTime)}</span>
+                  ${targetHtml}
+                  ${job.groupUrl ? `<span class="muted" style="font-size: 12.5px;">· ${escapeHtml(platformLabel)}</span>` : ''}
+                  <span class="job-account"${profileTooltip ? ` title="${escapeHtml(profileTooltip)}"` : ''}>· ${escapeHtml(job.profileName)}</span>
+                  ${scheduleHtml ? `<span>·</span>${scheduleHtml}` : ''}
+                  <span class="job-status">
+                    <span>·</span>
+                    <span class="dot ${st.dot}"></span>
+                    <span>${escapeHtml(st.text)}</span>
+                  </span>
+                </div>
+                <div class="job-actions">${actions.join('')}</div>
+              </div>
+
+              <div class="job-caption">${escapeHtml(job.caption)}</div>
+
+              ${note ? `<div class="job-error">${escapeHtml(note)}</div>` : ''}
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    // Event delegation for queue list
+    el('jobs-list').addEventListener('click', async (e) => {
+      const shotBtn = e.target.closest('.shot-btn');
+      if (shotBtn) {
+        openScreenshotModal(shotBtn.getAttribute('data-shot'), shotBtn.getAttribute('data-title'));
+        return;
+      }
+
+      const resetBtn = e.target.closest('.reset-job-btn');
+      if (resetBtn) {
+        const jobId = resetBtn.getAttribute('data-job-id');
+        if (!jobId) return;
+        resetBtn.disabled = true;
+        try {
+          const res = await postJson(`/api/jobs/${encodeURIComponent(jobId)}/reset`);
+          if (res.state) renderState(res.state);
+          showToast('Job diulang');
+        } catch (err) {
+          showToast(err.message || 'Gagal mengulang job', 'error');
+          resetBtn.disabled = false;
+        }
+        return;
+      }
+
+      const deleteBtn = e.target.closest('.delete-job-btn');
+      if (deleteBtn) {
+        const jobId = deleteBtn.getAttribute('data-job-id');
+        if (!jobId) return;
+        deleteBtn.disabled = true;
+        try {
+          const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+          if (data.state) renderState(data.state);
+          showToast('Job dihapus');
+        } catch (err) {
+          showToast(err.message || 'Gagal menghapus job', 'error');
+          deleteBtn.disabled = false;
+        }
+      }
+    });
+
+    // Screenshot Modal
+    function openScreenshotModal(url, title) {
+      if (!url) return;
+      el('screenshot-modal-title').textContent = title || 'Screenshot';
+      el('screenshot-modal-img').src = url;
+      el('screenshot-modal').classList.remove('hidden');
+    }
+
+    function closeScreenshotModal() {
+      el('screenshot-modal').classList.add('hidden');
+      el('screenshot-modal-img').src = '';
+    }
+
+    // State Sync
+    function syncFormOptions(state) {
+      const profiles = state.profiles || [];
+      const pacing = state.pacing || {};
+      const sig = `${state.activeProfile || ''}|${pacing.relayEnabled ?? ''}:${pacing.shiftMaxMinutes || ''}:${pacing.shiftMaxPosts || ''}:${pacing.dailyLimitPerAccount || ''}:${pacing.minDelaySeconds ?? ''}:${pacing.maxDelaySeconds ?? ''}:${pacing.batchSize || ''}:${pacing.batchCooldownMinutes ?? ''}|` + profiles
+        .map(
+          (p) =>
+            `${p.name}:${p.status}:${p.accountStatus || ''}:${p.accountStatusReason || ''}:${p.cooldownUntil || ''}:${p.shiftStartedAt || ''}:${p.shiftPostCount || 0}:${p.hasProfileDir}:${p.postsToday}:${p.maxPostsPerDay}:${p.fbName || ''}:${p.fbUsername || ''}:${p.fbProfileUrl || ''}:${p.fbEmail || ''}`
+        )
+        .join('|');
+
+      if (sig !== lastAccountPanelSig) {
+        lastAccountPanelSig = sig;
+        renderAccountControlPanel(state);
+      } else {
+        updateProfileLoginWarning();
+        updateSubmitButtonLabel();
+      }
+    }
+
+    function renderState(state) {
+      currentState = state;
+      renderHeaderAndRuntime(state);
+      syncFormOptions(state);
+      renderJobs(state);
+
+      const syncKey = `${state.summary?.success || 0}:${state.summary?.skipped || 0}:${state.isRunning ? 1 : 0}`;
+      if (lastMembershipSyncKey && lastMembershipSyncKey !== syncKey) {
+        loadSavedGroups();
+      }
+      lastMembershipSyncKey = syncKey;
+    }
+
+    function setJobFormError(message) {
+      const errEl = el('job-form-error');
+      if (!errEl) return;
+      if (message) {
+        errEl.textContent = message;
+        errEl.classList.remove('hidden');
+      } else {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+      }
+    }
+
+    function resetJobForm() {
+      el('job-caption').value = '';
+      if (el('ai-prompt-input')) el('ai-prompt-input').value = '';
+      if (el('ai-prompt-error')) {
+        el('ai-prompt-error').textContent = '';
+        el('ai-prompt-error').classList.add('hidden');
+      }
+      lastSmartPostCaptions = null;
+      activeAiCaptionKey = 'main';
+      renderAiPlatformSwitcher();
+      activeTemplateId = null;
+      renderTemplateSelect();
+      updateCaptionFeedback();
+      invalidateCustomVariations();
+      el('job-images-input').value = '';
+      selectedImageFiles = [];
+      renderImagePreviews();
+      setScheduleMode('now');
+      setJobFormError('');
+      updateSubmitButtonLabel();
+    }
+
+    function setScheduleMode(mode) {
+      scheduleMode = mode === 'later' ? 'later' : 'now';
+      const isLater = scheduleMode === 'later';
+      el('btn-schedule-now')?.classList.toggle('active', !isLater);
+      el('btn-schedule-later')?.classList.toggle('active', isLater);
+      const input = el('job-scheduled-at');
+      if (input) {
+        input.classList.toggle('hidden', !isLater);
+        if (isLater && !input.value) {
+          input.value = toLocalDatetimeInputValue(new Date(Date.now() + 30 * 60_000));
+        }
+        if (!isLater) {
+          input.value = '';
+        }
+      }
+    }
+
+    // Event Listeners: Top Bar
+    el('btn-scheduler-toggle').addEventListener('click', async () => {
+      try {
+        const res = await postJson('/api/scheduler/toggle', {});
+        if (res.state) renderState(res.state);
+        showToast(res.schedulerEnabled ? 'Auto-Jadwal aktif' : 'Auto-Jadwal nonaktif');
+      } catch (err) {
+        showToast(err.message || 'Gagal mengubah Auto-Jadwal', 'error');
+      }
+    });
+
+    el('btn-dry-run').addEventListener('click', async () => {
+      if (!currentState || currentState.isRunning) return;
+      try {
+        await postJson('/api/config/dry-run', { dryRun: !currentState.dryRun });
+      } catch (err) {
+        showToast(err.message || 'Gagal mengubah Dry Run', 'error');
+      }
+    });
+
+    el('btn-queue-action').addEventListener('click', async () => {
+      if (!currentState) return;
+      try {
+        if (currentState.isRunning) {
+          await postJson('/api/queue/stop');
+        } else {
+          await postJson('/api/queue/start');
+        }
+      } catch (err) {
+        showToast(err.message || 'Gagal memproses antrean', 'error');
+      }
+    });
+
+    // Event Listeners: Pacing Config & Groups
+    el('cfg-relay-enabled')?.addEventListener('click', () => {
+      const btn = el('cfg-relay-enabled');
+      if (!btn) return;
+      const next = btn.getAttribute('aria-checked') === 'false';
+      btn.setAttribute('aria-checked', String(next));
+      pacingInputsDirty = true;
+      updateRelayConfigVisibility();
+    });
+
+    [
+      'cfg-shift-max-minutes',
+      'cfg-shift-max-posts',
+      'cfg-min-delay',
+      'cfg-max-delay',
+      'cfg-batch-cooldown',
+      'cfg-batch-size',
+      'cfg-daily-limit',
+    ].forEach((id) => {
+      el(id)?.addEventListener('input', () => {
+        pacingInputsDirty = true;
+      });
+    });
+
+    el('btn-save-pacing-config').addEventListener('click', async () => {
+      const btn = el('btn-save-pacing-config');
+      const relayEnabled = el('cfg-relay-enabled')?.getAttribute('aria-checked') !== 'false';
+      const shiftMaxMinutes = Number.parseInt(el('cfg-shift-max-minutes')?.value || '', 10);
+      const shiftMaxPosts = Number.parseInt(el('cfg-shift-max-posts')?.value || '', 10);
+      const minDelaySeconds = Number.parseInt(el('cfg-min-delay')?.value ?? '', 10);
+      const maxDelaySeconds = Number.parseInt(el('cfg-max-delay')?.value ?? '', 10);
+      const batchCooldownMinutes = Number.parseInt(el('cfg-batch-cooldown')?.value || '', 10);
+      const batchSize = Number.parseInt(el('cfg-batch-size')?.value || '', 10);
+      const dailyLimitPerAccount = Number.parseInt(el('cfg-daily-limit')?.value || '', 10);
+
+      btn.disabled = true;
+      const origText = btn.textContent;
+      btn.textContent = 'Menyimpan...';
+      try {
+        const res = await postJson('/api/accounts/config', {
+          relayEnabled,
+          shiftMaxMinutes,
+          shiftMaxPosts,
+          minDelaySeconds,
+          maxDelaySeconds,
+          batchCooldownMinutes,
+          batchSize,
+          dailyLimitPerAccount,
+        });
+        pacingInputsDirty = false;
+        if (res.state) renderState(res.state);
+        showToast('Setelan estafet & jeda disimpan');
+        closeAccountsModal();
+      } catch (err) {
+        showToast(err.message || 'Gagal menyimpan setelan', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    });
+
+    el('group-search-input').addEventListener('input', () => {
+      renderSavedGroupsList();
+    });
+
+    el('btn-select-all-groups').addEventListener('click', () => {
+      const visibleGroups = getFilteredSavedGroups();
+      for (const group of visibleGroups) {
+        if (group?.url) {
+          selectedSavedGroupUrls.add(group.url);
+        }
+      }
+      renderSavedGroupsList();
+    });
+
+    el('btn-reset-groups').addEventListener('click', () => {
+      selectedSavedGroupUrls.clear();
+      renderSavedGroupsList();
+    });
+
+    el('btn-delete-selected-groups').addEventListener('click', async () => {
+      const selected = getSelectedSavedGroups();
+      if (selected.length === 0) return;
+      if (!window.confirm(`Hapus ${selected.length} grup yang dipilih?`)) {
+        return;
+      }
+      const btn = el('btn-delete-selected-groups');
+      btn.disabled = true;
+      try {
+        const data = await postJson('/api/groups/bulk-delete', {
+          ids: selected.map((g) => g.id),
+        });
+        for (const g of selected) {
+          selectedSavedGroupUrls.delete(g.url);
+        }
+        await loadSavedGroups();
+        showToast(`${data.deletedCount ?? selected.length} grup dihapus`);
+      } catch (err) {
+        showToast(err.message || 'Gagal menghapus grup terpilih', 'error');
+      } finally {
+        updateGroupQuickActionButtons();
+      }
+    });
+
+    el('btn-delete-all-groups').addEventListener('click', async () => {
+      if (savedGroups.length === 0) return;
+      if (!window.confirm('Hapus semua grup dari daftar?')) {
+        return;
+      }
+      const btn = el('btn-delete-all-groups');
+      btn.disabled = true;
+      try {
+        const data = await postJson('/api/groups/bulk-delete', { clearAll: true });
+        selectedSavedGroupUrls.clear();
+        savedGroupsInitialized = true;
+        await loadSavedGroups();
+        showToast(`Semua grup dihapus (${data.deletedCount ?? 0} grup)`);
+      } catch (err) {
+        showToast(err.message || 'Gagal menghapus semua grup', 'error');
+      } finally {
+        updateGroupQuickActionButtons();
+      }
+    });
+
+    function updateBulkGroupsHint() {
+      const text = el('bulk-groups-textarea')?.value || '';
+      const matches = text.match(/(?:https?:\/\/)?(?:www\.|m\.|web\.)?facebook\.com\/groups\/[^\s"'<>]+/gi) || [];
+      const hint = el('bulk-groups-count-hint');
+      if (hint) {
+        hint.textContent = `${matches.length} URL terdeteksi`;
+      }
+    }
+
+    function openBulkGroupsModal() {
+      el('bulk-groups-error')?.classList.add('hidden');
+      updateBulkGroupsHint();
+      el('bulk-groups-modal')?.classList.remove('hidden');
+      setTimeout(() => el('bulk-groups-textarea')?.focus(), 10);
+    }
+
+    function closeBulkGroupsModal() {
+      el('bulk-groups-modal')?.classList.add('hidden');
+    }
+
+    el('btn-open-bulk-groups').addEventListener('click', openBulkGroupsModal);
+    el('btn-close-bulk-groups').addEventListener('click', closeBulkGroupsModal);
+    el('btn-cancel-bulk-groups').addEventListener('click', closeBulkGroupsModal);
+    el('bulk-groups-textarea').addEventListener('input', updateBulkGroupsHint);
+
+    el('btn-submit-bulk-groups').addEventListener('click', async () => {
+      const rawText = el('bulk-groups-textarea')?.value || '';
+      const errEl = el('bulk-groups-error');
+      const btn = el('btn-submit-bulk-groups');
+      if (errEl) {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+      }
+
+      if (!rawText.trim()) {
+        if (errEl) {
+          errEl.textContent = 'Tempel minimal 1 URL grup Facebook.';
+          errEl.classList.remove('hidden');
+        }
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Mengimport...';
+      try {
+        const data = await postJson('/api/groups/bulk', { rawText });
+        savedGroups = Array.isArray(data.groups) ? data.groups : savedGroups;
+        if (Array.isArray(data.addedGroups)) {
+          for (const g of data.addedGroups) {
+            if (g?.url) selectedSavedGroupUrls.add(g.url);
+          }
+        }
+        if (el('bulk-groups-textarea')) el('bulk-groups-textarea').value = '';
+        renderSavedGroupsList();
+        closeBulkGroupsModal();
+        showToast(
+          `Import selesai: ${data.addedCount || 0} ditambah, ${data.duplicateCount || 0} duplikat, ${data.invalidCount || 0} tidak valid`
+        );
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = err.message || 'Gagal mengimport grup.';
+          errEl.classList.remove('hidden');
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Import Grup';
+      }
+    });
+
+    el('btn-toggle-add-group').addEventListener('click', () => {
+      const form = el('add-group-form');
+      const isHidden = form.classList.toggle('hidden');
+      el('add-group-error').classList.add('hidden');
+      if (!isHidden) {
+        el('new-group-url').focus();
+      }
+    });
+
+    el('btn-cancel-add-group').addEventListener('click', () => {
+      el('add-group-form').classList.add('hidden');
+      el('add-group-error').classList.add('hidden');
+      el('new-group-name').value = '';
+      el('new-group-url').value = '';
+    });
+
+    el('btn-save-group').addEventListener('click', async () => {
+      const errEl = el('add-group-error');
+      errEl.classList.add('hidden');
+      const name = el('new-group-name').value.trim();
+      const url = el('new-group-url').value.trim();
+
+      if (!FB_GROUP_URL_REGEX.test(url)) {
+        errEl.textContent = 'URL grup Facebook tidak valid.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      const btn = el('btn-save-group');
+      btn.disabled = true;
+      try {
+        const data = await postJson('/api/groups', { name, url });
+        savedGroups = Array.isArray(data.groups) ? data.groups : savedGroups;
+        if (data.group?.url) {
+          selectedSavedGroupUrls.add(data.group.url);
+        }
+        el('new-group-name').value = '';
+        el('new-group-url').value = '';
+        el('add-group-form').classList.add('hidden');
+        renderSavedGroupsList();
+        showToast('Grup disimpan');
+      } catch (err) {
+        errEl.textContent = err.message || 'Gagal menyimpan grup.';
+        errEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // Event Listeners: Caption & Variations
+    el('job-caption').addEventListener('input', () => {
+      invalidateCustomVariations();
+      updateCaptionFeedback();
+    });
+
+    el('btn-preview-variations').addEventListener('click', fetchAndShowVariations);
+    el('btn-regenerate-variations').addEventListener('click', fetchAndShowVariations);
+    el('btn-close-variations').addEventListener('click', closeVariationsModal);
+    el('btn-cancel-variations').addEventListener('click', closeVariationsModal);
+    el('btn-apply-variations').addEventListener('click', () => {
+      const selectedProfiles = getSelectedJobProfiles();
+      if (selectedProfiles.length > 1) {
+        customVariationsSaved = true;
+      } else {
+        customVariationsSaved = false;
+        const firstKey = accountVariationsData[0]?.profileName || 'Variasi 1';
+        const editedFirst = (accountVariationDrafts[firstKey] || '').trim();
+        if (editedFirst) {
+          el('job-caption').value = editedFirst;
+          updateCaptionFeedback();
+        }
+      }
+      closeVariationsModal();
+      showToast('Variasi siap digunakan');
+    });
+
+    // Event Listeners: Hermes AI
+    el('btn-ai-status').addEventListener('click', openAiKeyModal);
+    el('btn-close-ai-key').addEventListener('click', closeAiKeyModal);
+    el('btn-cancel-ai-key').addEventListener('click', closeAiKeyModal);
+    el('btn-save-ai-key').addEventListener('click', saveAiKey);
+    el('ai-api-key-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveAiKey();
+      }
+    });
+    el('btn-ai-generate').addEventListener('click', generateWithHermesAi);
+    el('ai-prompt-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        generateWithHermesAi();
+      }
+    });
+
+    // Event Listeners: Media
+    el('btn-clear-images').addEventListener('click', () => {
+      selectedImageFiles = [];
+      el('job-images-input').value = '';
+      renderImagePreviews();
+    });
+
+    const dropzone = el('image-dropzone');
+    const imagesInput = el('job-images-input');
+
+    dropzone.addEventListener('click', () => imagesInput.click());
+    dropzone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        imagesInput.click();
+      }
+    });
+
+    imagesInput.addEventListener('change', () => {
+      if (imagesInput.files && imagesInput.files.length > 0) {
+        appendImageFiles(imagesInput.files, 'picker');
+        imagesInput.value = '';
+      }
+    });
+
+    ['dragenter', 'dragover'].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.add('drag-over');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.remove('drag-over');
+      });
+    });
+
+    dropzone.addEventListener('drop', (e) => {
+      if (e.dataTransfer?.files?.length) {
+        appendImageFiles(e.dataTransfer.files, 'drop');
+      }
+    });
+
+    document.addEventListener('paste', (e) => {
+      const clipboard = e.clipboardData;
+      if (!clipboard) return;
+
+      const pastedImages = [];
+      const items = Array.from(clipboard.items || []);
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.kind === 'file' && item.type && item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+            pastedImages.push(
+              new File([blob], `pasted-${Date.now()}-${i + 1}.${ext}`, {
+                type: blob.type || 'image/png',
+              })
+            );
+          }
+        }
+      }
+
+      if (pastedImages.length === 0 && clipboard.files && clipboard.files.length > 0) {
+        Array.from(clipboard.files).forEach((file, i) => {
+          if (file.type && file.type.startsWith('image/')) {
+            const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+            pastedImages.push(
+              file.name && file.name !== 'image.png'
+                ? file
+                : new File([file], `pasted-${Date.now()}-${i + 1}.${ext}`, { type: file.type })
+            );
+          }
+        });
+      }
+
+      if (pastedImages.length > 0) {
+        e.preventDefault();
+        appendImageFiles(pastedImages, 'paste');
+      }
+    });
+
+    // Event Listeners: Submit Job
+    document.querySelectorAll('.platform-checkbox').forEach((cb) => {
+      cb.addEventListener('change', updatePlatformDependentUi);
+    });
+    el('btn-schedule-now').addEventListener('click', () => setScheduleMode('now'));
+    el('btn-schedule-later').addEventListener('click', () => setScheduleMode('later'));
+    el('auto-join-if-needed').addEventListener('change', updateSubmitButtonLabel);
+
+    el('add-job-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      setJobFormError('');
+
+      const selectedProfiles = getSelectedJobProfiles();
+      const selectedPlatforms = getSelectedPlatforms();
+      const targetGroupUrls = getTargetGroupUrls();
+      const baseCaption = el('job-caption').value.trim();
+
+      if (selectedProfiles.length === 0) {
+        setJobFormError('Pilih minimal 1 akun aktif.');
+        return;
+      }
+      if (selectedPlatforms.length === 0) {
+        setJobFormError('Pilih minimal 1 target platform.');
+        return;
+      }
+      if (selectedPlatforms.includes('facebook_group') && targetGroupUrls.length === 0) {
+        setJobFormError('Pilih minimal 1 grup Facebook tujuan.');
+        return;
+      }
+      if (
+        selectedPlatforms.includes('instagram_reels') &&
+        !selectedImageFiles.some((file) => isAllowedVideoFile(file))
+      ) {
+        setJobFormError('Reels IG membutuhkan minimal 1 file video (.mp4, .mov, atau .webm).');
+        return;
+      }
+
+      let scheduledAtIso = '';
+      if (scheduleMode === 'later') {
+        const rawDt = el('job-scheduled-at')?.value || '';
+        const parsedDt = rawDt ? new Date(rawDt) : null;
+        if (!parsedDt || Number.isNaN(parsedDt.getTime())) {
+          setJobFormError('Isi tanggal dan jam jadwal tayang yang valid.');
+          return;
+        }
+        scheduledAtIso = parsedDt.toISOString();
+      }
+
+      const customCaptions = {};
+      if (customVariationsSaved) {
+        for (const profileName of selectedProfiles) {
+          const val = (accountVariationDrafts[profileName] || '').trim();
+          if (val) customCaptions[profileName] = val;
+        }
+      }
+
+      const allCustom = selectedProfiles.every((p) => Boolean(customCaptions[p]));
+      if (!baseCaption && !allCustom) {
+        setJobFormError('Caption utama tidak boleh kosong.');
+        return;
+      }
+
+      const submitBtn = el('btn-submit-job');
+      submitBtn.dataset.submitting = 'true';
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Menyimpan...';
+
+      try {
+        const formData = new FormData();
+        formData.append('platforms', JSON.stringify(selectedPlatforms));
+        formData.append('profiles', JSON.stringify(selectedProfiles));
+        if (selectedPlatforms.includes('facebook_group')) {
+          formData.append('groupUrls', JSON.stringify(targetGroupUrls));
+        }
+        if (scheduledAtIso) {
+          formData.append('scheduledAt', scheduledAtIso);
+        }
+        formData.append('caption', baseCaption);
+        formData.append('autoVaryCaptions', String(el('auto-vary-captions').checked));
+        const autoJoinChecked = Boolean(el('auto-join-if-needed')?.checked);
+        formData.append('autoJoinIfNeeded', String(autoJoinChecked));
+        formData.append('autoJoinIfNotJoined', String(autoJoinChecked));
+        if (Object.keys(customCaptions).length > 0) {
+          formData.append('accountCaptions', JSON.stringify(customCaptions));
+        }
+        selectedImageFiles.forEach((file) => {
+          formData.append('images', file, file.name);
+        });
+
+        const res = await fetch('/api/jobs', { method: 'POST', body: formData });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+        const createdCount = Number(data.totalJobsCreated || 0);
+        const skippedCount = Array.isArray(data.skippedPairs)
+          ? data.skippedPairs.length
+          : Number(data.skippedCount || 0);
+
+        if (createdCount > 0) {
+          resetJobForm();
+          if (data.state) renderState(data.state);
+          const msg =
+            skippedCount > 0
+              ? `${createdCount} antrean ditambahkan (${skippedCount} dilewati: belum join)`
+              : `${createdCount} antrean ditambahkan`;
+          showToast(msg);
+        } else if (skippedCount > 0) {
+          if (data.state) renderState(data.state);
+          showToast(`Semua ${skippedCount} pasangan dilewati (belum join)`, 'warn');
+        } else {
+          resetJobForm();
+          if (data.state) renderState(data.state);
+          showToast('Antrean diproses');
+        }
+      } catch (err) {
+        const msg = err.message || 'Gagal menambahkan antrean.';
+        setJobFormError(msg);
+        showToast(msg, 'error');
+      } finally {
+        delete submitBtn.dataset.submitting;
+        submitBtn.disabled = false;
+        updateSubmitButtonLabel();
+      }
+    });
+
+    // Event Listeners: Queue Filters & Cleanup
+    document.querySelectorAll('.filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeQueueFilter = btn.getAttribute('data-filter') || 'ALL';
+        document.querySelectorAll('.filter-btn').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+        if (currentState) renderJobs(currentState);
+      });
+    });
+
+    el('btn-cleanup-history').addEventListener('click', async () => {
+      const ok = window.confirm('Bersihkan seluruh riwayat job selesai/dilewati beserta folder fotonya?');
+      if (!ok) return;
+
+      const btn = el('btn-cleanup-history');
+      btn.disabled = true;
+      try {
+        const res = await postJson('/api/maintenance/cleanup', { days: 0 });
+        if (res.state) {
+          renderState(res.state);
+        } else {
+          const refreshed = await postJson('/api/refresh');
+          if (refreshed.state) renderState(refreshed.state);
+        }
+        const removedJobs = Number(res.removedJobs || 0);
+        const removedUploadDirs = Number(res.removedUploadDirs || 0);
+        const removedScreenshots = Number(res.removedScreenshots || 0);
+        if (removedJobs === 0 && removedUploadDirs === 0 && removedScreenshots === 0) {
+          showToast('Tidak ada riwayat untuk dibersihkan');
+        } else {
+          showToast(
+            `Riwayat dibersihkan (${removedJobs} job, ${removedUploadDirs} folder, ${removedScreenshots} screenshot)`
+          );
+        }
+      } catch (err) {
+        showToast(err.message || 'Gagal membersihkan riwayat', 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // Event Listeners: Modal Backdrop & ESC
+    el('screenshot-modal-close').addEventListener('click', closeScreenshotModal);
+    [
+      ['accounts-modal', closeAccountsModal],
+      ['variations-modal', closeVariationsModal],
+      ['screenshot-modal', closeScreenshotModal],
+      ['bulk-groups-modal', closeBulkGroupsModal],
+      ['ai-key-modal', closeAiKeyModal],
+    ].forEach(([id, closeFn]) => {
+      el(id).addEventListener('click', (e) => {
+        if (e.target === el(id)) closeFn();
+      });
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeAccountsModal();
+        closeVariationsModal();
+        closeScreenshotModal();
+        closeBulkGroupsModal();
+        closeAiKeyModal();
+      }
+    });
+
+    // Initial State & SSE Connection
+    async function loadInitialState() {
+      try {
+        const res = await fetch('/api/state');
+        if (!res.ok) return;
+        const data = await res.json();
+        renderState(data);
+      } catch {
+        // SSE snapshot will populate state once connected.
+      }
+    }
+
+    function connectSse() {
+      const es = new EventSource('/api/events');
+
+      es.onopen = () => {
+        sseConnected = true;
+        if (currentState) renderHeaderAndRuntime(currentState);
+      };
+
+      es.onerror = () => {
+        sseConnected = false;
+        if (currentState) renderHeaderAndRuntime(currentState);
+      };
+
+      es.addEventListener('snapshot', (ev) => {
+        sseConnected = true;
+        renderState(JSON.parse(ev.data));
+      });
+
+      es.addEventListener('state', (ev) => {
+        renderState(JSON.parse(ev.data));
+      });
+
+      es.addEventListener('cooldown', (ev) => {
+        renderState(JSON.parse(ev.data));
+      });
+    }
+
+    updatePlatformDependentUi();
+    loadInitialState();
+    loadAiStatus();
+    loadTemplates();
+    loadSavedGroups();
+    connectSse();
+  </script>
+</body>
+</html>

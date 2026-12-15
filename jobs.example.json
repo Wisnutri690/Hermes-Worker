@@ -1,0 +1,18 @@
+[
+  {
+    "id": "job-1",
+    "profileName": "akun-1",
+    "groupUrl": "https://www.facebook.com/groups/GROUP_ID_1",
+    "caption": "Halo semua!\nContoh postingan baris pertama.\nBaris kedua dengan info promo atau produk.",
+    "imagesDir": "./samples",
+    "status": "pending"
+  },
+  {
+    "id": "job-2",
+    "profileName": "akun-2",
+    "groupUrl": "https://www.facebook.com/groups/GROUP_ID_2",
+    "caption": "Update harian dari akun 2.\nSilakan cek detail pada gambar terlampir.",
+    "imagesDir": "./samples",
+    "status": "pending"
+  }
+]

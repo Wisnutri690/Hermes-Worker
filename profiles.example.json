@@ -1,0 +1,21 @@
+{
+  "akun-1": {
+    "proxy": null
+  },
+  "akun-2": {
+    "proxy": {
+      "server": "http://ip-proxy:port",
+      "username": "",
+      "password": ""
+    }
+  },
+  "akun-3": {
+    "proxy": null
+  },
+  "akun-4": {
+    "proxy": null
+  },
+  "akun-5": {
+    "proxy": null
+  }
+}

@@ -1,0 +1,12 @@
+node_modules/
+profiles/
+screenshots/
+uploads/
+.env
+!.env.example
+jobs.json
+debug.log
+*.log
+.DS_Store
+profiles.json
+accounts-state.json

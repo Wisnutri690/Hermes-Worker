@@ -13,6 +13,17 @@ export interface SavedGroup {
   pendingProfiles?: string[];
   notJoinedProfiles?: string[];
   restrictedReason?: string;
+  lastErrorReason?: string;
+  lastFailedAt?: string;
+}
+
+/**
+ * Return true if the group currently has a recorded restriction or posting failure reason.
+ */
+export function hasGroupFailure(
+  group: Pick<SavedGroup, 'restrictedReason' | 'lastErrorReason'>
+): boolean {
+  return Boolean(group.restrictedReason?.trim() || group.lastErrorReason?.trim());
 }
 
 const VALID_FB_GROUP_URL_REGEX =
@@ -270,6 +281,14 @@ export function loadGroups(filePath: string): SavedGroup[] {
       typeof item.restrictedReason === 'string' && item.restrictedReason.trim()
         ? item.restrictedReason.trim()
         : undefined;
+    const lastErrorReason =
+      typeof item.lastErrorReason === 'string' && item.lastErrorReason.trim()
+        ? item.lastErrorReason.trim()
+        : undefined;
+    const lastFailedAt =
+      typeof item.lastFailedAt === 'string' && item.lastFailedAt.trim()
+        ? item.lastFailedAt.trim()
+        : undefined;
 
     const group: SavedGroup = { id, name, url, createdAt };
     if (joinedProfiles) {
@@ -283,6 +302,12 @@ export function loadGroups(filePath: string): SavedGroup[] {
     }
     if (restrictedReason) {
       group.restrictedReason = restrictedReason;
+    }
+    if (lastErrorReason) {
+      group.lastErrorReason = lastErrorReason;
+    }
+    if (lastFailedAt) {
+      group.lastFailedAt = lastFailedAt;
     }
 
     groups.push(group);
@@ -454,6 +479,7 @@ export function deleteGroup(
 export interface BulkDeleteGroupsOptions {
   ids?: string[];
   clearAll?: boolean;
+  onlyFailedOrRestricted?: boolean;
 }
 
 export interface BulkDeleteGroupsResult {
@@ -462,7 +488,7 @@ export interface BulkDeleteGroupsResult {
 }
 
 /**
- * Bulk-delete saved groups by IDs or clear all saved groups in groups.json.
+ * Bulk-delete saved groups by IDs, failed/restricted status, or clear all saved groups in groups.json.
  */
 export function bulkDeleteGroups(
   options: BulkDeleteGroupsOptions,
@@ -476,6 +502,20 @@ export function bulkDeleteGroups(
     return {
       deletedCount,
       remainingCount: 0,
+    };
+  }
+
+  if (options.onlyFailedOrRestricted === true) {
+    const remaining = groups.filter((group) => !hasGroupFailure(group));
+    const deletedCount = groups.length - remaining.length;
+
+    if (deletedCount > 0) {
+      saveGroups(filePath, remaining);
+    }
+
+    return {
+      deletedCount,
+      remainingCount: remaining.length,
     };
   }
 
@@ -549,6 +589,8 @@ export function recordGroupMembership(
     pendingSet.delete(cleanProfile);
     notJoinedSet.delete(cleanProfile);
     delete target.restrictedReason;
+    delete target.lastErrorReason;
+    delete target.lastFailedAt;
   } else if (status === 'pending_approval') {
     pendingSet.add(cleanProfile);
     joinedSet.delete(cleanProfile);
@@ -601,7 +643,62 @@ export function recordGroupRestricted(
   }
 
   target.restrictedReason = reason.trim() || 'Beranda grup tidak dimuat / dibatasi admin';
+  target.lastFailedAt = new Date().toISOString();
+  delete target.lastErrorReason;
   saveGroups(filePath, groups);
+  return target;
+}
+
+/**
+ * Record that posting to a saved group failed with an error reason, updating groups.json atomically.
+ */
+export function recordGroupFailed(
+  groupUrl: string,
+  reason: string,
+  filePath: string = config.paths.groupsFile
+): SavedGroup | null {
+  const targetNorm = normalizeFacebookGroupUrl(groupUrl);
+  if (!targetNorm) {
+    return null;
+  }
+
+  const groups = loadGroups(filePath);
+  const target = groups.find((g) => normalizeFacebookGroupUrl(g.url) === targetNorm);
+  if (!target) {
+    return null;
+  }
+
+  target.lastErrorReason = reason.trim() || 'Gagal memposting ke grup';
+  target.lastFailedAt = new Date().toISOString();
+  saveGroups(filePath, groups);
+  return target;
+}
+
+/**
+ * Clear recorded restriction and error metadata for a saved group by URL.
+ */
+export function clearGroupFailure(
+  groupUrl: string,
+  filePath: string = config.paths.groupsFile
+): SavedGroup | null {
+  const targetNorm = normalizeFacebookGroupUrl(groupUrl);
+  if (!targetNorm) {
+    return null;
+  }
+
+  const groups = loadGroups(filePath);
+  const target = groups.find((g) => normalizeFacebookGroupUrl(g.url) === targetNorm);
+  if (!target) {
+    return null;
+  }
+
+  const hadFailure = Boolean(target.restrictedReason || target.lastErrorReason || target.lastFailedAt);
+  delete target.restrictedReason;
+  delete target.lastErrorReason;
+  delete target.lastFailedAt;
+  if (hadFailure) {
+    saveGroups(filePath, groups);
+  }
   return target;
 }
 
@@ -627,6 +724,8 @@ export function resetGroupMembership(
   delete target.pendingProfiles;
   delete target.notJoinedProfiles;
   delete target.restrictedReason;
+  delete target.lastErrorReason;
+  delete target.lastFailedAt;
   saveGroups(filePath, groups);
   return { group: target, groups };
 }

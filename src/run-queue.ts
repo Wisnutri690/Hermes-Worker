@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { BrowserContext } from 'playwright';
+import type { BrowserContext, Page } from 'playwright';
 import {
   activateAccountProfile,
   autoWakeCooledAccounts,
@@ -21,17 +21,18 @@ import {
 } from './config';
 import {
   AuthSessionError,
-  hasVideoFileInDir,
+  MediaMissingError,
   PostExecutionError,
   postToFacebookGroup,
   postToInstagramReels,
   postToThreads,
   randomInt,
   sleep,
+  validateJobMediaOrThrow,
   type PostStepInfo,
   type PostToGroupResult,
 } from './poster';
-import { recordGroupMembership, recordGroupRestricted } from './group-store';
+import { recordGroupFailed, recordGroupMembership, recordGroupRestricted } from './group-store';
 import {
   buildRoundRobinQueue,
   countPostsDoneToday,
@@ -53,6 +54,7 @@ export interface RunQueueOptions {
   dryRun?: boolean;
   autoJoinIfNeeded?: boolean;
   autoJoinIfNotJoined?: boolean;
+  maxJoinRequestsPerSession?: number;
   signal?: AbortSignal;
   isStopRequested?: () => boolean;
 }
@@ -69,9 +71,11 @@ export interface RunQueueSummary {
   relayCount: number;
   allAccountsExhausted: boolean;
   stoppedByUser: boolean;
+  stoppedByMediaErrors: boolean;
 }
 
-const MAX_JOIN_REQUESTS_PER_ACCOUNT_PER_SESSION = 2;
+const MAX_JOIN_REQUESTS_PER_ACCOUNT_PER_SESSION = 0; // 0 = tanpa batas
+const MAX_CONSECUTIVE_MEDIA_ERRORS = 3;
 
 function logInfo(source: string, message: string): void {
   console.log(message);
@@ -232,6 +236,41 @@ function ensureActiveOrStandbyProfile(): { activeProfile: string | null; promote
   return { activeProfile: updated.activeProfile, promotedFromStandby: true };
 }
 
+interface ShiftBrowserSession {
+  profileName: string;
+  context: BrowserContext;
+  page: Page;
+  fbSessionVerified: boolean;
+  closed: boolean;
+}
+
+function isBrowserFatalError(error: unknown): boolean {
+  const messages: string[] = [];
+  if (error instanceof Error) {
+    messages.push(error.message);
+    const cause = (error as Error & { cause?: unknown }).cause;
+    if (cause instanceof Error) {
+      messages.push(cause.message);
+    } else if (typeof cause === 'string') {
+      messages.push(cause);
+    }
+  } else {
+    messages.push(String(error));
+  }
+  const combined = messages.join(' ').toLowerCase();
+  return (
+    combined.includes('target page, context or browser has been closed') ||
+    combined.includes('target closed') ||
+    combined.includes('browser has been closed') ||
+    combined.includes('context has been closed') ||
+    combined.includes('session closed') ||
+    combined.includes('page crashed') ||
+    combined.includes('crashed') ||
+    combined.includes('connection closed') ||
+    combined.includes('browser disconnected')
+  );
+}
+
 /**
  * Execute pending jobs using the single active primary account with human pacing,
  * batch cooldown breaks, and automatic cold-standby failover on ban or daily limit.
@@ -258,8 +297,100 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
   let relayCount = 0;
   let allAccountsExhausted = false;
   let stoppedByUser = false;
+  let stoppedByMediaErrors = false;
+  let consecutiveMediaErrors = 0;
   let sessionSuccessSinceBreak = 0;
   const joinRequestsThisSession = new Map<string, number>();
+  let shiftSession: ShiftBrowserSession | null = null;
+
+  const closeShiftBrowser = async (reason: string): Promise<void> => {
+    if (!shiftSession) {
+      return;
+    }
+    const current = shiftSession;
+    shiftSession = null;
+    logInfo(
+      'browser',
+      `[run-queue] Menutup context Brave Browser profil "${current.profileName}" (${reason})...`
+    );
+    await current.context.close().catch(() => {});
+    // Give Brave on Windows a brief moment to release profile lock files cleanly.
+    await sleep(1_000);
+  };
+
+  const isShiftSessionClosed = (): boolean =>
+    Boolean(shiftSession && (shiftSession.closed || shiftSession.page.isClosed()));
+
+  const ensureShiftBrowser = async (
+    validProfile: string,
+    jobHeader: string,
+    job: QueueJob
+  ): Promise<ShiftBrowserSession> => {
+    if (shiftSession && shiftSession.profileName !== validProfile) {
+      await closeShiftBrowser(`estafet/pergantian akun ke ${validProfile}`);
+    }
+
+    if (shiftSession) {
+      if (shiftSession.closed) {
+        await closeShiftBrowser('context Brave sudah tertutup');
+      } else {
+        if (shiftSession.page.isClosed()) {
+          try {
+            const openPage = shiftSession.context.pages().find((p) => !p.isClosed());
+            shiftSession.page = openPage ?? (await shiftSession.context.newPage());
+          } catch {
+            await closeShiftBrowser('tab aktif tertutup / crash');
+          }
+        }
+
+        if (shiftSession) {
+          const alive = await shiftSession.page
+            .evaluate(() => true)
+            .then(() => true)
+            .catch(() => false);
+          if (!alive) {
+            await closeShiftBrowser('context/page tidak merespons (Target closed)');
+          }
+        }
+      }
+    }
+
+    if (shiftSession) {
+      for (const extraPage of shiftSession.context.pages()) {
+        if (extraPage !== shiftSession.page) {
+          await extraPage.close().catch(() => {});
+        }
+      }
+      await shiftSession.page.bringToFront().catch(() => {});
+      uiState.setActiveJob(job, 'open_group', 'Menggunakan ulang sesi Brave aktif...');
+      logInfo(
+        'browser',
+        `${jobHeader} Menggunakan ulang sesi Brave aktif (keep-alive) untuk profil "${validProfile}"...`
+      );
+      return shiftSession;
+    }
+
+    ensureProjectDirs(validProfile);
+    const profilePath = getProfilePath(validProfile);
+    const proxy = getProfileProxy(validProfile);
+
+    uiState.setActiveJob(job, 'launching_browser', 'Membuka Brave Browser...');
+    logInfo('browser', `${jobHeader} Membuka Brave Browser untuk profil "${validProfile}"...`);
+
+    const launched = await launchPersistentBrowser(profilePath, proxy);
+    const created: ShiftBrowserSession = {
+      profileName: validProfile,
+      context: launched.context,
+      page: launched.page,
+      fbSessionVerified: false,
+      closed: false,
+    };
+    launched.context.once('close', () => {
+      created.closed = true;
+    });
+    shiftSession = created;
+    return created;
+  };
 
   try {
     const jobs = loadJobs(config.paths.jobsFile);
@@ -307,7 +438,7 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
     } else {
       logInfo(
         'run-queue',
-        `[run-queue] Mode Estafet             : NONAKTIF (istirahat kloter ${initialAccountsState.batchCooldownMinutes} menit tiap ${initialAccountsState.batchSize} posting sukses)`
+        `[run-queue] Mode Estafet             : NONAKTIF (istirahat kloter ${initialAccountsState.nonRelayBatchCooldownMinutes} menit tiap ${initialAccountsState.batchSize} posting sukses)`
       );
     }
     console.log('==============================================================');
@@ -326,6 +457,7 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
         relayCount,
         allAccountsExhausted,
         stoppedByUser,
+        stoppedByMediaErrors,
       };
     }
 
@@ -350,6 +482,7 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
         relayCount,
         allAccountsExhausted,
         stoppedByUser,
+        stoppedByMediaErrors,
       };
     }
 
@@ -380,6 +513,7 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
         const currentState = loadAccountsState([], { autoWake: false });
         const earliest = getEarliestCoolingWakeAt(currentState);
         if (earliest) {
+          await closeShiftBrowser('semua akun sedang istirahat');
           const waitSec = Math.max(1, Math.ceil((earliest.wakeAtMs - Date.now()) / 1000));
           const wakeClock = formatLocalHm(earliest.wakeAtIso);
           logWarn(
@@ -405,6 +539,7 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
           continue;
         }
 
+        await closeShiftBrowser('seluruh akun habis');
         allAccountsExhausted = true;
         const exhaustedMsg =
           'Seluruh akun cadangan habis (banned/limit). Antrean dihentikan otomatis.';
@@ -424,6 +559,7 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
 
       if (todayDoneCount >= accountsState.dailyLimitPerAccount) {
         const limitReason = `Kuota harian tercapai (${todayDoneCount}/${accountsState.dailyLimitPerAccount})`;
+        await closeShiftBrowser(`${activeProfile} mencapai batas kuota harian`);
         const failover = failoverToNextStandby(activeProfile, 'limit', limitReason);
         skippedQuotaCount++;
         uiState.refreshFromDisk();
@@ -463,6 +599,7 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
       }
 
       if (hasShiftReachedLimit(accountsState, activeProfile)) {
+        await closeShiftBrowser(`${activeProfile} selesai shift estafet`);
         const rotated = rotateRelayAccount(accountsState);
         uiState.refreshFromDisk();
         sessionSuccessSinceBreak = 0;
@@ -499,6 +636,7 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
 
       processedCount++;
       const jobHeader = `[run-queue][${processedCount}/${totalQueued}][${job.id}][${activeProfile}]`;
+      const jobActiveStartedAtMs = Date.now();
       console.log('');
 
       const platform = resolveJobPlatform(job.platform);
@@ -510,7 +648,6 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
             : `grup ${job.groupUrl ?? ''}`;
       logInfo('run-queue', `${jobHeader} Memulai job (${platform}) untuk ${targetLabel}`);
 
-      let context: BrowserContext | undefined;
       let skipLongCooldown = false;
       let didPerformRealJoinClick = false;
       let shouldRequeueForFailover = false;
@@ -523,21 +660,21 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
         | null = null;
 
       try {
-        if (platform === 'instagram_reels' && !hasVideoFileInDir(job.imagesDir)) {
-          throw new Error('Reels IG membutuhkan file video');
-        }
+        const expectMedia = Boolean(
+          job.hasMedia ||
+          (Array.isArray(job.mediaFiles) && job.mediaFiles.length > 0) ||
+          Boolean(job.imagesDir?.trim())
+        );
+
+        validateJobMediaOrThrow({
+          imagesDir: job.imagesDir,
+          expectMedia,
+          jobId: job.id,
+          requireVideo: platform === 'instagram_reels',
+        });
 
         const validProfile = validateProfileName(activeProfile);
-        ensureProjectDirs(validProfile);
-        const profilePath = getProfilePath(validProfile);
-        const proxy = getProfileProxy(validProfile);
-
-        uiState.setActiveJob(job, 'launching_browser', 'Membuka Brave Browser...');
-        logInfo('browser', `${jobHeader} Membuka Brave Browser untuk profil "${validProfile}"...`);
-
-        const launched = await launchPersistentBrowser(profilePath, proxy);
-        context = launched.context;
-        const page = launched.page;
+        const session = await ensureShiftBrowser(validProfile, jobHeader, job);
 
         if (isStopRequested()) {
           stoppedByUser = true;
@@ -564,20 +701,22 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
 
         let result: PostToGroupResult;
         if (platform === 'threads') {
-          result = await postToThreads(context, page, {
+          result = await postToThreads(session.context, session.page, {
             profileName: validProfile,
             caption: job.caption,
             imagesDir: job.imagesDir,
+            expectMedia,
             dryRun,
             jobId: job.id,
             logPrefix: `[run-queue][${job.id}][${validProfile}][threads]`,
             onStep,
           });
         } else if (platform === 'instagram_reels') {
-          result = await postToInstagramReels(context, page, {
+          result = await postToInstagramReels(session.context, session.page, {
             profileName: validProfile,
             caption: job.caption,
             imagesDir: job.imagesDir,
+            expectMedia: true,
             dryRun,
             jobId: job.id,
             logPrefix: `[run-queue][${job.id}][${validProfile}][ig-reels]`,
@@ -591,30 +730,41 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
               options.autoJoinIfNeeded
           );
           const usedJoins = joinRequestsThisSession.get(validProfile) ?? 0;
-          const allowAutoJoin = wantAutoJoin && usedJoins < MAX_JOIN_REQUESTS_PER_ACCOUNT_PER_SESSION;
+          const rawJoinLimit =
+            options.maxJoinRequestsPerSession ?? MAX_JOIN_REQUESTS_PER_ACCOUNT_PER_SESSION;
+          const hasJoinLimit = Number.isFinite(rawJoinLimit) && rawJoinLimit > 0;
+          const effectiveJoinLimit = hasJoinLimit ? Math.floor(rawJoinLimit) : 0;
+          const allowAutoJoin = wantAutoJoin && (!hasJoinLimit || usedJoins < effectiveJoinLimit);
           if (wantAutoJoin && !allowAutoJoin) {
             logWarn(
               'run-queue',
-              `${jobHeader} Batas maksimal ${MAX_JOIN_REQUESTS_PER_ACCOUNT_PER_SESSION} permintaan gabung/sesi untuk profil "${validProfile}" sudah tercapai. Auto-join dinonaktifkan untuk job ini.`
+              `${jobHeader} Batas maksimal ${effectiveJoinLimit} permintaan gabung/sesi untuk profil "${validProfile}" sudah tercapai. Auto-join dinonaktifkan untuk job ini.`
             );
           }
 
-          result = await postToFacebookGroup(context, page, {
+          result = await postToFacebookGroup(session.context, session.page, {
             profileName: validProfile,
             groupUrl: job.groupUrl ?? '',
             caption: job.caption,
             imagesDir: job.imagesDir,
+            expectMedia,
             dryRun,
             autoJoinIfNeeded: allowAutoJoin,
             autoJoinIfNotJoined: allowAutoJoin,
+            skipInitialSessionCheck: session.fbSessionVerified,
+            onSessionVerified: () => {
+              if (shiftSession && shiftSession.profileName === validProfile) {
+                shiftSession.fbSessionVerified = true;
+              }
+            },
             jobId: job.id,
             logPrefix: `[run-queue][${job.id}][${validProfile}]`,
             onStep,
           });
 
           if (
-            (result.status === 'not_joined' && result.joinRequested) ||
-            (result.status === 'posted' && result.joinedNow)
+            (result.status === 'not_joined' && result.joinRequested === true) ||
+            (result.status === 'posted' && result.joinedNow === true)
           ) {
             joinRequestsThisSession.set(validProfile, usedJoins + 1);
             didPerformRealJoinClick = true;
@@ -630,21 +780,23 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
             screenshotPath: result.screenshotPath,
           };
         } else if (result.status === 'not_joined') {
+          consecutiveMediaErrors = 0;
           uiState.clearProfileAuthError(validProfile);
           skipLongCooldown = true;
           skippedNotJoinedCount++;
 
+          const reasonText = result.reason?.trim() || 'Akun belum bergabung di grup ini';
           const nowIso = new Date().toISOString();
           job.status = 'skipped';
-          job.errorMessage = result.reason;
-          job.skipReason = result.reason;
+          job.errorMessage = reasonText;
+          job.skipReason = reasonText;
           job.updatedAt = nowIso;
           delete job.postedAt;
 
           updateJobInFile(config.paths.jobsFile, job.id, (target) => {
             target.status = 'skipped';
-            target.errorMessage = result.reason;
-            target.skipReason = result.reason;
+            target.errorMessage = reasonText;
+            target.skipReason = reasonText;
             target.updatedAt = nowIso;
             delete target.postedAt;
           });
@@ -664,13 +816,14 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
             }
           }
 
-          uiState.markJobSkipped(job.id, result.reason, result.reason);
+          uiState.markJobSkipped(job.id, reasonText, reasonText);
           uiState.refreshFromDisk();
           logWarn(
             'run-queue',
-            `${jobHeader} Dilewati (${result.reason}). Status job -> "skipped", tidak dihitung kuota harian, lanjut ke job berikutnya.`
+            `${jobHeader} Dilewati (${reasonText}). Status job -> "skipped", tidak dihitung kuota harian, lanjut ke job berikutnya.`
           );
         } else if (result.status === 'restricted') {
+          consecutiveMediaErrors = 0;
           uiState.clearProfileAuthError(validProfile);
           skipLongCooldown = true;
           skippedRestrictedCount++;
@@ -708,6 +861,7 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
             `${jobHeader} Dilewati (${result.reason}). Status job -> "skipped", tidak dihitung kuota harian, lanjut ke job berikutnya.`
           );
         } else {
+          consecutiveMediaErrors = 0;
           uiState.clearProfileAuthError(validProfile);
 
           if (platform === 'facebook_group' && job.groupUrl) {
@@ -774,6 +928,7 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
             screenshotPath: error.screenshotPath,
           };
         } else {
+          const isMediaError = error instanceof MediaMissingError;
           const nowIso = new Date().toISOString();
           job.status = 'failed';
           job.errorMessage = errorMessage;
@@ -790,6 +945,17 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
           failedCount++;
           logError('run-queue', `${jobHeader} GAGAL: ${errorMessage}`);
 
+          if (platform === 'facebook_group' && job.groupUrl && !isMediaError) {
+            try {
+              recordGroupFailed(job.groupUrl, errorMessage);
+            } catch (syncError) {
+              logWarn(
+                'run-queue',
+                `${jobHeader} Gagal memperbarui groups.json (failed): ${syncError instanceof Error ? syncError.message : String(syncError)}`
+              );
+            }
+          }
+
           const errorScreenshot =
             error instanceof PostExecutionError ? error.screenshotPath : undefined;
           const errorScreenshotUrl = errorScreenshot
@@ -805,18 +971,53 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
             reason: 'error',
             screenshotUrl: errorScreenshotUrl,
           });
+
+          if (isMediaError) {
+            skipLongCooldown = true;
+            consecutiveMediaErrors++;
+            if (consecutiveMediaErrors >= MAX_CONSECUTIVE_MEDIA_ERRORS) {
+              stoppedByMediaErrors = true;
+              const autoStopMsg = `Antrean dihentikan otomatis: ${consecutiveMediaErrors} job beruntun gagal karena media kosong/tidak terbaca.`;
+              logError('run-queue', `[run-queue] ${autoStopMsg}`);
+              uiState.setLastError({
+                message: autoStopMsg,
+                profileName: activeProfile,
+                jobId: job.id,
+                reason: 'error',
+              });
+            }
+          } else {
+            consecutiveMediaErrors = 0;
+          }
+
+          if (isBrowserFatalError(error) || isShiftSessionClosed()) {
+            logWarn(
+              'browser',
+              `${jobHeader} Error fatal browser terdeteksi (${errorMessage}). Mereset session Brave untuk dibuka ulang pada job berikutnya.`
+            );
+            await closeShiftBrowser('error fatal browser (Target closed / crash)');
+          }
         }
       } finally {
-        if (context) {
-          logInfo('browser', `${jobHeader} Menutup context Brave Browser dengan rapi...`);
-          await context.close().catch(() => {});
-          // Give Brave on Windows a brief moment to release profile lock files cleanly.
-          await sleep(1_000);
-        }
         uiState.clearActiveJob();
       }
 
+      const jobActiveDurationSec = (Date.now() - jobActiveStartedAtMs) / 1_000;
+      const logJobPerf = (pauseSec: number) => {
+        logInfo(
+          'run-queue',
+          `${jobHeader} Durasi aktif: ${jobActiveDurationSec.toFixed(1)}s | Jeda: ${pauseSec}s`
+        );
+      };
+
+      if (stoppedByMediaErrors) {
+        logJobPerf(0);
+        break;
+      }
+
       if (shouldRequeueForFailover && failoverInfo) {
+        logJobPerf(0);
+        await closeShiftBrowser(`${activeProfile} terkena ${failoverInfo.errorReason}`);
         skippedBlockedCount++;
         const failover = failoverToNextStandby(activeProfile, 'banned', failoverInfo.reason);
         const nowIso = new Date().toISOString();
@@ -884,15 +1085,120 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
       }
 
       if (isStopRequested()) {
+        logJobPerf(0);
         stoppedByUser = true;
         logWarn('run-queue', '[run-queue] Antrean dihentikan setelah menyelesaikan job saat ini.');
         break;
       }
 
-      if (didPerformRealJoinClick && remainingQueue.length > 0 && !isStopRequested()) {
-        const nextJob = remainingQueue[0];
-        const joinPauseMs = randomInt(3_000, 5_000);
-        const joinPauseSec = Math.ceil(joinPauseMs / 1_000);
+      if (remainingQueue.length === 0) {
+        logJobPerf(0);
+        continue;
+      }
+
+      const nextJob = remainingQueue[0];
+      type PlannedCooldown =
+        | { kind: 'none'; waitSec: 0 }
+        | { kind: 'limit_switch'; waitSec: 0 }
+        | { kind: 'relay_rotate'; waitSec: 0 }
+        | { kind: 'relay_wait'; waitSec: number; wakeClock: string; cooldownMinutes: number }
+        | { kind: 'batch_cooldown'; waitSec: number; breakMsg: string }
+        | { kind: 'human_delay'; waitSec: number };
+
+      let plannedCooldown: PlannedCooldown = { kind: 'none', waitSec: 0 };
+
+      if (!dryRun && !skipLongCooldown) {
+        const latestAccountsState = loadAccountsState();
+        const postTodayAfter = countPostsDoneToday(
+          loadJobsOrEmpty(config.paths.jobsFile),
+          activeProfile
+        );
+
+        // If the active account just hit its daily limit, skip the sleep and let the next iteration failover right away.
+        if (postTodayAfter >= latestAccountsState.dailyLimitPerAccount) {
+          plannedCooldown = { kind: 'limit_switch', waitSec: 0 };
+        } else if (latestAccountsState.relayEnabled) {
+          if (hasShiftReachedLimit(latestAccountsState, activeProfile)) {
+            await closeShiftBrowser(`${activeProfile} selesai shift estafet`);
+            const rotated = rotateRelayAccount(latestAccountsState);
+            uiState.refreshFromDisk();
+            sessionSuccessSinceBreak = 0;
+
+            if (rotated.nextProfile) {
+              relayCount++;
+              logInfo(
+                'estafet',
+                `[estafet] ${activeProfile} selesai shift -> istirahat ${latestAccountsState.batchCooldownMinutes} menit, estafet lanjut ke ${rotated.nextProfile}`
+              );
+              plannedCooldown = { kind: 'relay_rotate', waitSec: 0 };
+            } else if (rotated.earliestWakeAt) {
+              const waitSec = Math.max(
+                1,
+                Math.ceil((new Date(rotated.earliestWakeAt).getTime() - Date.now()) / 1000)
+              );
+              const wakeClock = formatLocalHm(rotated.earliestWakeAt);
+              plannedCooldown = {
+                kind: 'relay_wait',
+                waitSec,
+                wakeClock,
+                cooldownMinutes: latestAccountsState.batchCooldownMinutes,
+              };
+            }
+          } else {
+            const minSec = Math.max(0, latestAccountsState.minDelaySeconds);
+            const maxSec = Math.max(minSec, latestAccountsState.maxDelaySeconds);
+            if (!(minSec === 0 && maxSec === 0)) {
+              const delaySec = randomInt(minSec, maxSec);
+              if (delaySec > 0) {
+                plannedCooldown = { kind: 'human_delay', waitSec: delaySec };
+              }
+            }
+          }
+        } else {
+          const nonRelayCooldownMinutes = latestAccountsState.nonRelayBatchCooldownMinutes;
+          const shouldTakeBatchBreak =
+            latestAccountsState.batchSize > 0 &&
+            nonRelayCooldownMinutes > 0 &&
+            sessionSuccessSinceBreak > 0 &&
+            sessionSuccessSinceBreak % latestAccountsState.batchSize === 0;
+
+          if (shouldTakeBatchBreak) {
+            const cooldownSec = nonRelayCooldownMinutes * 60;
+            const breakMsg = `Istirahat kloter (${sessionSuccessSinceBreak} posting sukses) · jeda ${nonRelayCooldownMinutes} menit`;
+            plannedCooldown = { kind: 'batch_cooldown', waitSec: cooldownSec, breakMsg };
+          } else {
+            const minSec = Math.max(0, latestAccountsState.minDelaySeconds);
+            const maxSec = Math.max(minSec, latestAccountsState.maxDelaySeconds);
+            if (!(minSec === 0 && maxSec === 0)) {
+              const delaySec = randomInt(minSec, maxSec);
+              if (delaySec > 0) {
+                plannedCooldown = { kind: 'human_delay', waitSec: delaySec };
+              }
+            }
+          }
+        }
+      }
+
+      const shouldRunJoinPause =
+        didPerformRealJoinClick &&
+        plannedCooldown.waitSec < 8 &&
+        plannedCooldown.kind !== 'limit_switch' &&
+        plannedCooldown.kind !== 'relay_rotate';
+
+      const joinPauseMs = shouldRunJoinPause ? randomInt(3_000, 5_000) : 0;
+      const joinPauseSec = joinPauseMs > 0 ? Math.ceil(joinPauseMs / 1_000) : 0;
+      const totalPlannedPauseSec = plannedCooldown.waitSec + joinPauseSec;
+
+      logJobPerf(totalPlannedPauseSec);
+
+      if (didPerformRealJoinClick && !shouldRunJoinPause && plannedCooldown.waitSec >= 8) {
+        logInfo(
+          'cooldown',
+          `[run-queue] Jeda ekstra pasca-Join dilewati karena sudah tercakup jeda berikutnya (${plannedCooldown.waitSec}s >= 8s).`
+        );
+      }
+
+      if (shouldRunJoinPause) {
         logInfo(
           'cooldown',
           `[run-queue] Jeda anti-rate-limit setelah klik Join (${joinPauseMs}ms) sebelum membuka grup berikutnya (${nextJob.id})...`
@@ -914,114 +1220,66 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
         }
       }
 
-      if (!dryRun && !skipLongCooldown && remainingQueue.length > 0 && !isStopRequested()) {
-        const latestAccountsState = loadAccountsState();
-        const nextJob = remainingQueue[0];
-        const postTodayAfter = countPostsDoneToday(
-          loadJobsOrEmpty(config.paths.jobsFile),
-          activeProfile
+      if (plannedCooldown.kind === 'limit_switch') {
+        await closeShiftBrowser(`${activeProfile} mencapai batas kuota harian`);
+        continue;
+      }
+
+      if (plannedCooldown.kind === 'relay_rotate') {
+        continue;
+      }
+
+      if (plannedCooldown.kind === 'relay_wait') {
+        logWarn(
+          'estafet',
+          `[estafet] ${activeProfile} selesai shift -> istirahat ${plannedCooldown.cooldownMinutes} menit. Semua akun istirahat, menunggu bangun pukul ${plannedCooldown.wakeClock}...`
         );
-
-        // If the active account just hit its daily limit, skip the sleep and let the next iteration failover right away.
-        if (postTodayAfter >= latestAccountsState.dailyLimitPerAccount) {
-          continue;
-        }
-
-        if (latestAccountsState.relayEnabled) {
-          if (hasShiftReachedLimit(latestAccountsState, activeProfile)) {
-            const rotated = rotateRelayAccount(latestAccountsState);
-            uiState.refreshFromDisk();
-            sessionSuccessSinceBreak = 0;
-
-            if (rotated.nextProfile) {
-              relayCount++;
-              logInfo(
-                'estafet',
-                `[estafet] ${activeProfile} selesai shift -> istirahat ${latestAccountsState.batchCooldownMinutes} menit, estafet lanjut ke ${rotated.nextProfile}`
-              );
-              continue;
-            }
-
-            if (rotated.earliestWakeAt) {
-              const waitSec = Math.max(
-                1,
-                Math.ceil((new Date(rotated.earliestWakeAt).getTime() - Date.now()) / 1000)
-              );
-              const wakeClock = formatLocalHm(rotated.earliestWakeAt);
-              logWarn(
-                'estafet',
-                `[estafet] ${activeProfile} selesai shift -> istirahat ${latestAccountsState.batchCooldownMinutes} menit. Semua akun istirahat, menunggu bangun pukul ${wakeClock}...`
-              );
-              await waitWithCountdown(
-                waitSec,
-                signal,
-                'Menunggu estafet akun',
-                (remaining, total) => {
-                  uiState.setCooldown(remaining, total, nextJob, {
-                    kind: 'relay_wait',
-                    message: `Semua akun istirahat · lanjut pukul ${wakeClock}`,
-                  });
-                }
-              );
-              uiState.clearCooldown();
-              if (!isStopRequested()) {
-                wakeCooledAccountsAndLog();
-              }
-              continue;
-            }
-          }
-
-          const minSec = Math.max(0, latestAccountsState.minDelaySeconds);
-          const maxSec = Math.max(minSec, latestAccountsState.maxDelaySeconds);
-          if (!(minSec === 0 && maxSec === 0)) {
-            const delaySec = randomInt(minSec, maxSec);
-            if (delaySec > 0) {
-              logInfo(
-                'cooldown',
-                `[run-queue] Jeda manusia ${delaySec} detik sebelum memproses ${nextJob.id} (${activeProfile})...`
-              );
-              await waitWithCountdown(delaySec, signal, 'Jeda manusia', (remaining, total) => {
-                uiState.setCooldown(remaining, total, nextJob, { kind: 'delay' });
-              });
-              uiState.clearCooldown();
-            }
-          }
-        } else {
-          const shouldTakeBatchBreak =
-            latestAccountsState.batchSize > 0 &&
-            latestAccountsState.batchCooldownMinutes > 0 &&
-            sessionSuccessSinceBreak > 0 &&
-            sessionSuccessSinceBreak % latestAccountsState.batchSize === 0;
-
-          if (shouldTakeBatchBreak) {
-            const cooldownSec = latestAccountsState.batchCooldownMinutes * 60;
-            const breakMsg = `Istirahat kloter (${sessionSuccessSinceBreak} posting sukses) · jeda ${latestAccountsState.batchCooldownMinutes} menit`;
-            logInfo('cooldown', `[batch-cooldown] ${breakMsg}...`);
-            await waitWithCountdown(cooldownSec, signal, 'Istirahat kloter', (remaining, total) => {
-              uiState.setCooldown(remaining, total, nextJob, {
-                kind: 'batch_cooldown',
-                message: breakMsg,
-              });
+        await waitWithCountdown(
+          plannedCooldown.waitSec,
+          signal,
+          'Menunggu estafet akun',
+          (remaining, total) => {
+            uiState.setCooldown(remaining, total, nextJob, {
+              kind: 'relay_wait',
+              message: `Semua akun istirahat · lanjut pukul ${plannedCooldown.wakeClock}`,
             });
-            uiState.clearCooldown();
-          } else {
-            const minSec = Math.max(0, latestAccountsState.minDelaySeconds);
-            const maxSec = Math.max(minSec, latestAccountsState.maxDelaySeconds);
-            if (!(minSec === 0 && maxSec === 0)) {
-              const delaySec = randomInt(minSec, maxSec);
-              if (delaySec > 0) {
-                logInfo(
-                  'cooldown',
-                  `[run-queue] Jeda manusia ${delaySec} detik sebelum memproses ${nextJob.id} (${activeProfile})...`
-                );
-                await waitWithCountdown(delaySec, signal, 'Jeda manusia', (remaining, total) => {
-                  uiState.setCooldown(remaining, total, nextJob, { kind: 'delay' });
-                });
-                uiState.clearCooldown();
-              }
-            }
           }
+        );
+        uiState.clearCooldown();
+        if (!isStopRequested()) {
+          wakeCooledAccountsAndLog();
         }
+        continue;
+      }
+
+      if (plannedCooldown.kind === 'batch_cooldown') {
+        logInfo('cooldown', `[batch-cooldown] ${plannedCooldown.breakMsg}...`);
+        await waitWithCountdown(
+          plannedCooldown.waitSec,
+          signal,
+          'Istirahat kloter',
+          (remaining, total) => {
+            uiState.setCooldown(remaining, total, nextJob, {
+              kind: 'batch_cooldown',
+              message: plannedCooldown.breakMsg,
+            });
+          }
+        );
+        uiState.clearCooldown();
+      } else if (plannedCooldown.kind === 'human_delay') {
+        logInfo(
+          'cooldown',
+          `[run-queue] Jeda manusia ${plannedCooldown.waitSec} detik sebelum memproses ${nextJob.id} (${activeProfile})...`
+        );
+        await waitWithCountdown(
+          plannedCooldown.waitSec,
+          signal,
+          'Jeda manusia',
+          (remaining, total) => {
+            uiState.setCooldown(remaining, total, nextJob, { kind: 'delay' });
+          }
+        );
+        uiState.clearCooldown();
       }
     }
 
@@ -1067,6 +1325,12 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
         `  - Skipped (dibatasi)    : ${skippedRestrictedCount} (status diperbarui ke "skipped")`
       );
     }
+    if (stoppedByMediaErrors) {
+      logError(
+        'run-queue',
+        `  - Auto-Stop (media)     : Dihentikan setelah ${MAX_CONSECUTIVE_MEDIA_ERRORS}x gagal media beruntun`
+      );
+    }
     console.log('==============================================================');
 
     return {
@@ -1081,8 +1345,10 @@ export async function runQueue(options: RunQueueOptions = {}): Promise<RunQueueS
       relayCount,
       allAccountsExhausted,
       stoppedByUser,
+      stoppedByMediaErrors,
     };
   } finally {
+    await closeShiftBrowser(stoppedByUser ? 'dihentikan pengguna' : 'antrean selesai');
     uiState.clearActiveJob();
     uiState.clearCooldown();
     uiState.setRunning(false);

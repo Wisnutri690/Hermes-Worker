@@ -17,6 +17,8 @@ export interface QueueJob {
   groupUrl?: string;
   caption: string;
   imagesDir: string;
+  hasMedia?: boolean;
+  mediaFiles?: string[];
   status: JobStatus;
   scheduledAt?: string;
   autoJoinIfNeeded?: boolean;
@@ -278,6 +280,18 @@ export function loadJobs(filePath: string): QueueJob[] {
     }
     if (typeof item.autoJoinIfNotJoined === 'boolean') {
       job.autoJoinIfNotJoined = item.autoJoinIfNotJoined;
+    }
+    if (typeof item.hasMedia === 'boolean') {
+      job.hasMedia = item.hasMedia;
+    }
+    if (Array.isArray(item.mediaFiles)) {
+      const cleanedMediaFiles = item.mediaFiles
+        .filter((entry): entry is string => typeof entry === 'string')
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+      if (cleanedMediaFiles.length > 0) {
+        job.mediaFiles = cleanedMediaFiles;
+      }
     }
     if (typeof item.postedAt === 'string' && item.postedAt.trim()) {
       job.postedAt = item.postedAt;

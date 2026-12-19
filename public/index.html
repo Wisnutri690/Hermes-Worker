@@ -3,30 +3,74 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hermes</title>
+  <title>Hermes — Otomasi Sebaran</title>
   <style>
     :root {
-      --bg: #0e1014;
-      --surface: #151820;
-      --surface-subtle: #11141b;
-      --surface-hover: #1b1f2a;
-      --border: #232732;
-      --border-strong: #323847;
-      --text: #f1f5f9;
-      --text-muted: #8b95a5;
-      --text-subtle: #64748b;
-      --accent: #3b82f6;
-      --accent-hover: #2563eb;
-      --accent-soft: rgba(59, 130, 246, 0.14);
-      --dot-idle: #64748b;
-      --dot-ok: #22c55e;
-      --dot-warn: #eab308;
-      --dot-err: #ef4444;
-      --danger-bg: rgba(239, 68, 68, 0.14);
-      --danger-border: rgba(239, 68, 68, 0.35);
-      --danger-text: #fca5a5;
-      --radius: 10px;
-      --radius-sm: 7px;
+      --bg-canvas: #0d0d0f;
+      --bg-surface: #141416;
+      --bg-sunken: #0a0a0b;
+      --bg-hover: #1c1c1f;
+      --bg-row-hover: #19191d;
+      --border: #26262a;
+      --border-subtle: #2e2e33;
+      --border-strong: #3a3a40;
+
+      --text-primary: #f4f4f5;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+
+      --accent: #c2410c;
+      --accent-hover: #ea580c;
+      --accent-active: #9a3412;
+      --accent-text: #ffffff;
+      --accent-muted-bg: #23140e;
+      --accent-muted-border: #7c2d12;
+      --accent-muted-text: #fb923c;
+
+      --dot-idle: #71717a;
+      --dot-ok: #16a34a;
+      --dot-warn: #ca8a04;
+      --dot-err: #dc2626;
+      --dot-orange: #ea580c;
+      --dot-violet: #a1a1aa;
+
+      --success-bg: #122b1b;
+      --success-border: #1d4d2f;
+      --success-text: #4ade80;
+      --success-bar: #16a34a;
+
+      --failed-bg: #2f1417;
+      --failed-border: #5c2228;
+      --failed-text: #fca5a5;
+      --failed-bar: #dc2626;
+      --failed-note-bg: #1a1012;
+
+      --skipped-bg: #2c230e;
+      --skipped-border: #574417;
+      --skipped-text: #fde047;
+      --skipped-bar: #ca8a04;
+      --skipped-note-bg: #1a160c;
+
+      --not-joined-bg: #1f2024;
+      --not-joined-border: #35363d;
+      --not-joined-text: #d4d4d8;
+      --not-joined-bar: #52525b;
+      --not-joined-note-bg: #16161a;
+
+      --queued-bg: #121e33;
+      --queued-border: #1e3a5f;
+      --queued-text: #93c5fd;
+      --queued-bar: #2563eb;
+
+      --running-bg: #2a180d;
+      --running-border: #7c2d12;
+      --running-text: #fdba74;
+      --running-bar: #ea580c;
+
+      --radius-xs: 4px;
+      --radius-sm: 6px;
+      --radius-md: 8px;
+      --font-mono: Consolas, "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     }
 
     *, *::before, *::after {
@@ -36,11 +80,11 @@
     html, body {
       margin: 0;
       padding: 0;
-      background: var(--bg);
-      color: var(--text);
+      background: var(--bg-canvas);
+      color: var(--text-primary);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
       font-size: 14px;
-      line-height: 1.55;
+      line-height: 1.5;
       font-weight: 400;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
@@ -73,12 +117,29 @@
       display: none !important;
     }
 
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
     .tabular {
       font-variant-numeric: tabular-nums;
     }
 
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
     .muted {
-      color: var(--text-muted);
+      color: var(--text-secondary);
     }
 
     /* Scrollbar */
@@ -90,7 +151,7 @@
       background: transparent;
     }
     ::-webkit-scrollbar-thumb {
-      background: var(--border);
+      background: var(--border-subtle);
       border-radius: 3px;
     }
     ::-webkit-scrollbar-thumb:hover {
@@ -100,8 +161,8 @@
     /* Status Dot */
     .dot {
       display: inline-block;
-      width: 7px;
-      height: 7px;
+      width: 6px;
+      height: 6px;
       border-radius: 50%;
       flex-shrink: 0;
       background: var(--dot-idle);
@@ -110,22 +171,78 @@
     .dot-ok { background: var(--dot-ok); }
     .dot-warn { background: var(--dot-warn); }
     .dot-err { background: var(--dot-err); }
+    .dot-orange { background: var(--dot-orange); }
+    .dot-violet { background: var(--dot-violet); }
 
-    /* Header (1 Baris Rapi) */
+    /* Semantic Status Badges (Large, Solid Matte, Sharp) */
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 108px;
+      padding: 5px 10px;
+      border-radius: var(--radius-xs);
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      line-height: 1.25;
+      border: 1px solid var(--border);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .badge-success {
+      background: var(--success-bg);
+      border-color: var(--success-border);
+      color: var(--success-text);
+    }
+
+    .badge-failed {
+      background: var(--failed-bg);
+      border-color: var(--failed-border);
+      color: var(--failed-text);
+    }
+
+    .badge-skipped {
+      background: var(--skipped-bg);
+      border-color: var(--skipped-border);
+      color: var(--skipped-text);
+    }
+
+    .badge-not-joined {
+      background: var(--not-joined-bg);
+      border-color: var(--not-joined-border);
+      color: var(--not-joined-text);
+    }
+
+    .badge-queued {
+      background: var(--queued-bg);
+      border-color: var(--queued-border);
+      color: var(--queued-text);
+    }
+
+    .badge-running {
+      background: var(--running-bg);
+      border-color: var(--running-border);
+      color: var(--running-text);
+    }
+
+    /* Header (Topbar) */
     .topbar {
       position: sticky;
       top: 0;
       z-index: 30;
-      height: 60px;
-      background: var(--bg);
+      height: 56px;
+      background: var(--bg-canvas);
       border-bottom: 1px solid var(--border);
     }
 
     .topbar-inner {
-      max-width: 1180px;
+      max-width: 1240px;
       height: 100%;
       margin: 0 auto;
-      padding: 0 28px;
+      padding: 0 24px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -135,25 +252,44 @@
     .brand-group {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 10px;
       min-width: 0;
+    }
+
+    .brand-mark {
+      width: 26px;
+      height: 26px;
+      border-radius: var(--radius-sm);
+      background: var(--accent);
+      color: var(--accent-text);
+      font-weight: 700;
+      font-size: 13.5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
     }
 
     .brand-title {
       margin: 0;
-      font-size: 16px;
+      font-size: 15.5px;
       font-weight: 600;
       letter-spacing: -0.015em;
-      color: var(--text);
+      color: var(--text-primary);
       white-space: nowrap;
     }
 
     .status-inline {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
+      margin-left: 6px;
+      padding: 0;
+      background: transparent;
+      border: none;
+      border-radius: 0;
       font-size: 13px;
-      color: var(--text-muted);
+      color: var(--text-secondary);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -162,7 +298,7 @@
     .controls-group {
       display: flex;
       align-items: center;
-      gap: 18px;
+      gap: 14px;
       flex-shrink: 0;
     }
 
@@ -170,25 +306,30 @@
       display: inline-flex;
       align-items: center;
       gap: 7px;
-      height: 32px;
-      padding: 0 4px;
-      font-size: 13px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      font-size: 12.5px;
       font-weight: 500;
-      color: var(--text-muted);
-      transition: color 0.15s ease;
+      color: var(--text-secondary);
+      transition: color 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
       white-space: nowrap;
     }
 
     .header-text-btn:hover {
-      color: var(--text);
+      color: var(--text-primary);
+      background: var(--bg-hover);
+      border-color: var(--border-strong);
     }
 
     .switch-wrap {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      font-size: 13px;
-      color: var(--text-muted);
+      font-size: 12.5px;
+      color: var(--text-secondary);
       user-select: none;
       cursor: pointer;
       white-space: nowrap;
@@ -197,11 +338,11 @@
     .switch-btn {
       position: relative;
       width: 34px;
-      height: 20px;
-      border-radius: 999px;
-      background: var(--surface);
+      height: 18px;
+      border-radius: 9999px;
+      background: var(--bg-hover);
       border: 1px solid var(--border-strong);
-      transition: background-color 0.15s ease, border-color 0.15s ease;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
       flex-shrink: 0;
     }
 
@@ -214,15 +355,15 @@
       position: absolute;
       top: 2px;
       left: 2px;
-      width: 14px;
-      height: 14px;
+      width: 12px;
+      height: 12px;
       border-radius: 50%;
-      background: var(--text-muted);
-      transition: transform 0.15s ease, background-color 0.15s ease;
+      background: var(--text-secondary);
+      transition: transform 0.12s ease, background-color 0.12s ease;
     }
 
     .switch-btn[aria-checked="true"] .switch-knob {
-      transform: translateX(14px);
+      transform: translateX(16px);
       background: #ffffff;
     }
 
@@ -231,15 +372,16 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-      height: 34px;
-      padding: 0 16px;
+      gap: 7px;
+      height: 32px;
+      padding: 0 14px;
       border-radius: var(--radius-sm);
       background: var(--accent);
-      color: #ffffff;
+      color: var(--accent-text);
       font-size: 13px;
-      font-weight: 500;
-      transition: background-color 0.15s ease;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      transition: background-color 0.12s ease;
       white-space: nowrap;
     }
 
@@ -247,21 +389,26 @@
       background: var(--accent-hover);
     }
 
+    .btn-primary:active:not(:disabled) {
+      background: var(--accent-active);
+    }
+
     .btn-primary.btn-stop {
-      background: var(--danger-bg);
-      border: 1px solid var(--danger-border);
-      color: var(--danger-text);
+      background: var(--failed-bg);
+      border: 1px solid var(--failed-border);
+      color: var(--failed-text);
     }
 
     .btn-primary.btn-stop:hover:not(:disabled) {
-      background: rgba(239, 68, 68, 0.22);
+      background: #3d181c;
     }
 
     .btn-submit {
       width: 100%;
-      height: 44px;
-      font-size: 15px;
-      font-weight: 500;
+      height: 40px;
+      font-size: 14px;
+      font-weight: 600;
+      border-radius: var(--radius-sm);
     }
 
     .btn-secondary {
@@ -269,127 +416,203 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      height: 36px;
-      padding: 0 14px;
+      height: 34px;
+      padding: 0 13px;
       border-radius: var(--radius-sm);
-      background: var(--surface-subtle);
-      border: 1px solid var(--border);
-      color: var(--text);
+      background: var(--bg-hover);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
       font-size: 13px;
       font-weight: 500;
-      transition: background-color 0.15s ease, border-color 0.15s ease;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
       white-space: nowrap;
     }
 
     .btn-secondary:hover:not(:disabled) {
-      background: var(--surface-hover);
+      background: #25252a;
       border-color: var(--border-strong);
+    }
+
+    .btn-toolbar {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-hover);
+      border: 1px solid var(--border-subtle);
+      color: #d4d4d8;
+      font-size: 12.5px;
+      font-weight: 500;
+      transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .btn-toolbar:hover:not(:disabled) {
+      background: #25252a;
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .btn-toolbar.btn-toolbar-accent {
+      background: var(--accent-muted-bg);
+      border-color: var(--accent-muted-border);
+      color: var(--accent-muted-text);
+    }
+
+    .btn-toolbar.btn-toolbar-accent:hover:not(:disabled) {
+      background: #2e1911;
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+
+    .btn-ghost-sm {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      font-weight: 500;
+      margin-bottom: 6px;
+      transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .btn-ghost-sm:hover:not(:disabled) {
+      background: var(--bg-hover);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .btn-row-action {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px 9px;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.3;
+      border-radius: var(--radius-xs);
+      background: var(--bg-hover);
+      border: 1px solid var(--border-subtle);
+      color: #d4d4d8;
+      transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .btn-row-action:hover:not(:disabled) {
+      background: #25252a;
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .btn-row-action.delete-job-btn:hover:not(:disabled) {
+      background: var(--failed-bg);
+      border-color: var(--failed-border);
+      color: var(--failed-text);
     }
 
     .btn-link-sm {
       font-size: 12.5px;
       font-weight: 500;
-      color: var(--text-muted);
-      transition: color 0.15s ease;
+      color: var(--text-secondary);
+      transition: color 0.12s ease;
       white-space: nowrap;
     }
 
     .btn-link-sm:hover:not(:disabled) {
-      color: var(--text);
-    }
-
-    .btn-link-sm.btn-link-danger {
-      color: rgba(239, 68, 68, 0.72);
-    }
-
-    .btn-link-sm.btn-link-danger:hover:not(:disabled) {
-      color: #ef4444;
+      color: var(--text-primary);
     }
 
     .icon-x {
       width: 24px;
       height: 24px;
-      border-radius: 5px;
+      border-radius: var(--radius-xs);
       display: inline-flex;
       align-items: center;
       justify-content: center;
       color: var(--text-muted);
-      font-size: 16px;
+      font-size: 15px;
       line-height: 1;
-      transition: color 0.15s ease, background-color 0.15s ease;
+      transition: color 0.12s ease, background-color 0.12s ease;
     }
 
     .icon-x:hover:not(:disabled) {
-      color: var(--text);
-      background: var(--surface-hover);
+      color: var(--text-primary);
+      background: var(--bg-hover);
     }
 
     /* Main Container */
     .container {
-      max-width: 1180px;
+      max-width: 1240px;
       margin: 0 auto;
-      padding: 0 28px 56px;
+      padding: 0 24px 48px;
     }
 
-    /* Tabs */
+    /* Primary Navigation Tabs */
     .tabs-bar {
       display: flex;
       align-items: center;
-      gap: 28px;
+      gap: 24px;
       border-bottom: 1px solid var(--border);
-      margin-top: 8px;
+      margin-top: 4px;
     }
 
     .tab-btn {
       position: relative;
-      padding: 14px 0;
-      font-size: 14px;
-      font-weight: 500;
-      color: var(--text-muted);
-      transition: color 0.15s ease;
+      padding: 12px 0;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      transition: color 0.12s ease, border-color 0.12s ease;
       display: inline-flex;
       align-items: center;
-      gap: 7px;
+      gap: 8px;
     }
 
     .tab-btn:hover {
-      color: var(--text);
+      color: var(--text-primary);
     }
 
     .tab-btn.active {
-      color: var(--text);
-    }
-
-    .tab-btn.active::after {
-      content: "";
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: -1px;
-      height: 2px;
-      background: var(--accent);
+      color: var(--text-primary);
+      border-bottom-color: var(--accent-hover);
     }
 
     .tab-count {
+      padding: 0;
+      border: none;
+      border-radius: 0;
+      background: transparent;
       color: var(--text-muted);
-      font-size: 13px;
-      font-weight: 500;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 600;
     }
 
     .tab-btn.active .tab-count {
-      color: var(--text);
+      color: var(--text-secondary);
     }
 
     /* Slim Runtime Strip */
     .runtime-strip {
-      margin-top: 20px;
-      padding: 12px 16px;
-      background: var(--surface);
+      margin-top: 16px;
+      padding: 10px 14px;
+      background: var(--bg-surface);
       border: 1px solid var(--border);
-      border-radius: var(--radius);
+      border-radius: var(--radius-sm);
       display: flex;
       flex-direction: column;
-      gap: 9px;
+      gap: 8px;
     }
 
     .runtime-row {
@@ -409,7 +632,7 @@
     }
 
     .runtime-text {
-      color: var(--text);
+      color: var(--text-primary);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -424,7 +647,7 @@
 
     .progress-track {
       width: 100%;
-      height: 3px;
+      height: 4px;
       background: var(--border);
       border-radius: 2px;
       overflow: hidden;
@@ -432,43 +655,47 @@
 
     .progress-fill {
       height: 100%;
-      background: var(--accent);
-      transition: width 0.35s ease;
+      background: var(--accent-hover);
+      transition: width 0.3s ease;
     }
 
     /* Tab Panels */
     .tab-panel {
-      padding-top: 24px;
+      padding-top: 18px;
     }
 
-    /* 2-Column Compose Layout */
+    /* Tab 1: Unified 2-Column Flat Surface */
     .compose-grid {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: 24px;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+      gap: 0;
       align-items: stretch;
     }
 
-    .compose-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 24px;
+    .compose-col {
       display: flex;
       flex-direction: column;
-      gap: 24px;
       min-width: 0;
     }
 
-    .step-section {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
+    .compose-col:first-child {
+      border-right: 1px solid var(--border);
     }
 
-    .step-divider {
-      border-top: 1px solid var(--border);
-      padding-top: 22px;
+    .step-section {
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      min-width: 0;
+    }
+
+    .step-section:last-child {
+      border-bottom: none;
     }
 
     .step-header {
@@ -479,23 +706,39 @@
       flex-wrap: wrap;
     }
 
+    .step-title-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .step-code {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      letter-spacing: 0.02em;
+      flex-shrink: 0;
+    }
+
     .section-title {
       font-size: 14px;
       font-weight: 600;
-      color: var(--text);
+      color: var(--text-primary);
       letter-spacing: -0.01em;
     }
 
     .section-sublabel {
       font-size: 13px;
-      font-weight: 500;
-      color: var(--text-muted);
+      font-weight: 600;
+      color: var(--text-primary);
     }
 
     .header-actions {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
     }
 
@@ -504,131 +747,133 @@
     .input,
     .select {
       width: 100%;
-      background: var(--surface-subtle);
+      background: var(--bg-sunken);
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
-      color: var(--text);
-      font-size: 14px;
-      transition: border-color 0.15s ease;
+      color: var(--text-primary);
+      font-size: 13.5px;
+      transition: border-color 0.12s ease;
     }
 
     .textarea:focus,
     .input:focus,
     .select:focus {
       outline: none;
-      border-color: var(--accent);
+      border-color: var(--accent-hover);
     }
 
     .textarea::placeholder,
     .input::placeholder {
-      color: var(--text-subtle);
+      color: var(--text-muted);
     }
 
     .input,
     .select {
-      height: 38px;
-      padding: 0 12px;
+      height: 36px;
+      padding: 0 11px;
     }
 
     .select-inline {
       width: auto;
-      height: 30px;
-      padding: 0 10px;
-      background: var(--surface-subtle);
-      border: 1px solid var(--border);
+      height: 28px;
+      padding: 0 9px;
+      background: var(--bg-hover);
+      border: 1px solid var(--border-subtle);
       border-radius: var(--radius-sm);
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: 12.5px;
       cursor: pointer;
     }
 
     .select-inline:focus {
       outline: none;
-      border-color: var(--accent);
-      color: var(--text);
+      border-color: var(--accent-hover);
+      color: var(--text-primary);
     }
 
-    /* 1. Hermes AI compact row */
+    /* 01. Hermes AI */
     .ai-compact-row {
       display: flex;
       align-items: stretch;
-      gap: 10px;
+      gap: 8px;
     }
 
     .ai-prompt-input {
       flex: 1;
-      min-height: 54px;
+      min-height: 52px;
       max-height: 110px;
-      padding: 10px 12px;
-      line-height: 1.5;
+      padding: 9px 11px;
+      line-height: 1.45;
       resize: vertical;
     }
 
     .ai-compact-btn {
       height: auto;
-      min-height: 54px;
-      padding: 0 16px;
+      min-height: 52px;
+      padding: 0 14px;
       align-self: stretch;
     }
 
     .ai-platform-switcher {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       flex-wrap: wrap;
     }
 
-    .pill-btn {
-      height: 28px;
-      padding: 0 10px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--surface-subtle);
-      color: var(--text-muted);
+    .ai-switch-btn {
+      height: 26px;
+      padding: 0 9px;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-sunken);
+      color: var(--text-secondary);
       font-size: 12px;
       font-weight: 500;
-      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+      transition: border-color 0.12s ease, color 0.12s ease, background-color 0.12s ease;
     }
 
-    .pill-btn:hover {
-      color: var(--text);
+    .ai-switch-btn:hover {
+      color: var(--text-primary);
       border-color: var(--border-strong);
+      background: var(--bg-hover);
     }
 
-    .pill-btn.active {
-      color: var(--text);
+    .ai-switch-btn.active {
+      color: var(--accent-text);
       border-color: var(--accent);
-      background: var(--accent-soft);
+      background: var(--accent);
+      font-weight: 600;
     }
 
-    /* 2. Media Dropzone & Thumbnails */
+    /* 02. Media Dropzone & Thumbnails */
     .dropzone {
       border: 1px dashed var(--border-strong);
       border-radius: var(--radius-sm);
-      background: var(--surface-subtle);
-      padding: 20px 16px;
+      background: var(--bg-sunken);
+      padding: 15px 14px;
       text-align: center;
       cursor: pointer;
-      transition: border-color 0.15s ease, background-color 0.15s ease;
+      transition: border-color 0.12s ease, background-color 0.12s ease;
     }
 
     .dropzone:hover,
     .dropzone:focus-visible,
     .dropzone.drag-over {
       outline: none;
-      border-color: var(--accent);
-      background: var(--surface-hover);
+      border-color: var(--accent-hover);
+      background: var(--bg-hover);
     }
 
     .dropzone-label {
-      font-size: 13.5px;
-      color: var(--text-muted);
+      font-size: 13px;
+      color: var(--text-secondary);
     }
 
     .image-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
-      gap: 10px;
+      grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+      gap: 8px;
     }
 
     .image-thumb {
@@ -637,7 +882,7 @@
       border-radius: var(--radius-sm);
       overflow: hidden;
       border: 1px solid var(--border);
-      background: var(--surface-subtle);
+      background: var(--bg-sunken);
     }
 
     .image-thumb img,
@@ -650,13 +895,14 @@
 
     .media-type-tag {
       position: absolute;
-      left: 5px;
-      bottom: 5px;
+      left: 4px;
+      bottom: 4px;
       padding: 1px 5px;
-      border-radius: 4px;
-      background: rgba(14, 16, 20, 0.85);
-      border: 1px solid var(--border);
-      color: var(--text);
+      border-radius: var(--radius-xs);
+      background: var(--bg-sunken);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
       font-size: 10px;
       font-weight: 600;
       pointer-events: none;
@@ -668,10 +914,10 @@
       right: 4px;
       width: 20px;
       height: 20px;
-      border-radius: 4px;
-      background: rgba(14, 16, 20, 0.85);
-      border: 1px solid var(--border);
-      color: var(--text);
+      border-radius: var(--radius-xs);
+      background: var(--bg-sunken);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
       font-size: 13px;
       line-height: 1;
       display: flex;
@@ -680,11 +926,12 @@
     }
 
     .image-remove:hover {
-      background: var(--surface-hover);
-      border-color: var(--border-strong);
+      background: var(--failed-bg);
+      border-color: var(--failed-border);
+      color: var(--failed-text);
     }
 
-    /* 3. Caption Utama */
+    /* 03. Caption Utama */
     .caption-section {
       flex: 1;
       display: flex;
@@ -694,10 +941,10 @@
 
     .caption-textarea {
       flex: 1;
-      min-height: 240px;
-      padding: 14px 16px;
-      font-size: 15px;
-      line-height: 1.6;
+      min-height: 230px;
+      padding: 12px 14px;
+      font-size: 14px;
+      line-height: 1.55;
       resize: vertical;
     }
 
@@ -709,34 +956,59 @@
       flex-wrap: wrap;
     }
 
+    /* Custom Flat Checkbox */
     .check-inline {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      font-size: 13px;
-      color: var(--text-muted);
+      font-size: 12.5px;
+      color: var(--text-secondary);
       cursor: pointer;
       user-select: none;
     }
 
-    .check-inline input[type="checkbox"] {
+    .check-inline input[type="checkbox"],
+    .platform-tile input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
       width: 15px;
       height: 15px;
       margin: 0;
-      accent-color: var(--accent);
+      border-radius: var(--radius-xs);
+      border: 1px solid #3f3f46;
+      background: var(--bg-sunken);
       cursor: pointer;
+      flex-shrink: 0;
+      display: inline-block;
+      vertical-align: middle;
+      background-position: center;
+      background-repeat: no-repeat;
+      background-size: 11px 11px;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
     }
 
-    /* Right Column: 1. Akun Utama (1 Baris Ringkas) */
+    .check-inline input[type="checkbox"]:hover,
+    .platform-tile input[type="checkbox"]:hover {
+      border-color: var(--text-muted);
+    }
+
+    .check-inline input[type="checkbox"]:checked,
+    .platform-tile input[type="checkbox"]:checked {
+      background-color: var(--accent);
+      border-color: var(--accent);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='square' stroke-linejoin='miter'%3E%3Cpolyline points='3.2 8.4 6.5 11.7 12.8 4.4'/%3E%3C/svg%3E");
+    }
+
+    /* 04. Akun Utama (Flat Row, No Nested Card) */
     .account-summary-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      padding: 14px 16px;
-      background: var(--surface-subtle);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
+      padding: 2px 0 0;
+      background: transparent;
+      border: none;
+      border-radius: 0;
     }
 
     .account-summary-left {
@@ -750,13 +1022,14 @@
     .account-summary-text {
       display: flex;
       flex-direction: column;
+      gap: 2px;
       min-width: 0;
     }
 
     .account-summary-name {
       font-size: 14px;
       font-weight: 600;
-      color: var(--text);
+      color: var(--text-primary);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -764,7 +1037,7 @@
 
     .account-summary-meta {
       font-size: 12.5px;
-      color: var(--text-muted);
+      color: var(--text-secondary);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -774,7 +1047,7 @@
       display: flex;
       flex-direction: column;
       align-items: flex-end;
-      gap: 5px;
+      gap: 4px;
       flex-shrink: 0;
     }
 
@@ -782,12 +1055,12 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      font-size: 13px;
-      color: var(--text);
+      font-size: 12.5px;
+      color: var(--text-primary);
     }
 
     .quota-track {
-      width: 72px;
+      width: 88px;
       height: 4px;
       background: var(--border);
       border-radius: 2px;
@@ -796,7 +1069,7 @@
 
     .quota-fill {
       height: 100%;
-      background: var(--accent);
+      background: var(--accent-hover);
       transition: width 0.25s ease;
     }
 
@@ -806,69 +1079,221 @@
     }
 
     .copy-hint-btn {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-family: var(--font-mono);
       font-size: 12px;
-      color: var(--text);
+      color: var(--accent-muted-text);
       text-decoration: underline;
       text-underline-offset: 2px;
     }
 
-    /* Right Column: 2. Target Sebaran */
+    /* 05. Target Sebaran */
     .platforms-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
     .platform-tile {
-      display: flex;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 8px;
-      height: 38px;
-      padding: 0 10px;
+      height: 36px;
+      padding: 0 12px;
       border-radius: var(--radius-sm);
-      background: var(--surface-subtle);
+      background: var(--bg-sunken);
       border: 1px solid var(--border);
-      color: var(--text-muted);
-      font-size: 13.5px;
+      color: var(--text-secondary);
+      font-size: 13px;
       font-weight: 500;
       cursor: pointer;
       user-select: none;
-      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+      transition: border-color 0.12s ease, color 0.12s ease, background-color 0.12s ease;
     }
 
     .platform-tile:hover {
       border-color: var(--border-strong);
-      color: var(--text);
+      color: var(--text-primary);
     }
 
     .platform-tile.selected {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      color: var(--text);
-    }
-
-    .platform-tile input[type="checkbox"] {
-      width: 14px;
-      height: 14px;
-      margin: 0;
-      accent-color: var(--accent);
-      cursor: pointer;
+      background: var(--bg-hover);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+      font-weight: 600;
     }
 
     .groups-box {
       display: flex;
       flex-direction: column;
       gap: 10px;
+      min-width: 0;
+      margin-top: 2px;
     }
 
+    .groups-head-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .groups-title-counter {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .selected-counter-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 0;
+      border: none;
+      border-radius: 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+
+    .selected-counter-pill.has-selection {
+      color: var(--accent-muted-text);
+      font-weight: 600;
+    }
+
+    /* Single-Row Flat Group Toolbar + Dropdown */
+    .groups-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 0;
+      background: transparent;
+      border: none;
+      flex-wrap: wrap;
+    }
+
+    .groups-toolbar-left,
+    .groups-toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .toolbar-dropdown {
+      position: relative;
+      display: inline-flex;
+    }
+
+    .toolbar-dropdown-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      z-index: 40;
+      min-width: 215px;
+      padding: 5px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      box-shadow: 0 10px 24px #000000;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .dropdown-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 10px;
+      border-radius: var(--radius-xs);
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-primary);
+      text-align: left;
+      transition: background-color 0.12s ease;
+    }
+
+    .dropdown-item:hover:not(:disabled) {
+      background: var(--bg-hover);
+    }
+
+    .dropdown-item.dropdown-item-danger {
+      color: var(--failed-text);
+    }
+
+    .dropdown-item.dropdown-item-danger:hover:not(:disabled) {
+      background: var(--failed-bg);
+    }
+
+    .dropdown-divider {
+      height: 1px;
+      background: var(--border);
+      margin: 3px 0;
+    }
+
+    /* Group Filter Underline Tab Bar */
+    .group-filter-bar {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .group-filter-tab {
+      padding: 7px 0 8px;
+      border: none;
+      border-radius: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      font-weight: 500;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      transition: color 0.12s ease, border-color 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .group-filter-tab:hover {
+      color: var(--text-primary);
+    }
+
+    .group-filter-tab.active {
+      color: var(--text-primary);
+      font-weight: 600;
+      border-bottom-color: var(--accent-hover);
+    }
+
+    .group-filter-tab.pill-danger {
+      color: #f87171;
+    }
+
+    .group-filter-tab.pill-danger:hover {
+      color: #fca5a5;
+    }
+
+    .group-filter-tab.pill-danger.active {
+      color: #fca5a5;
+      border-bottom-color: var(--failed-bar);
+    }
+
+    /* Flat Sunken Group List Ledger */
     .groups-list {
-      max-height: 290px;
+      max-height: 310px;
       overflow-y: auto;
-      background: var(--surface-subtle);
+      background: var(--bg-sunken);
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
     }
 
     .group-row {
@@ -877,8 +1302,12 @@
       justify-content: space-between;
       gap: 10px;
       padding: 9px 12px;
+      border: none;
       border-bottom: 1px solid var(--border);
-      transition: background-color 0.12s ease;
+      border-left: 2px solid transparent;
+      border-radius: 0;
+      background: transparent;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
     }
 
     .group-row:last-child {
@@ -886,7 +1315,16 @@
     }
 
     .group-row:hover {
-      background: var(--surface-hover);
+      background: var(--bg-row-hover);
+    }
+
+    .group-row.selected {
+      background: #1a1310;
+      border-left-color: var(--accent-hover);
+    }
+
+    .group-row.selected:hover {
+      background: #201612;
     }
 
     .group-label {
@@ -898,39 +1336,111 @@
       cursor: pointer;
     }
 
-    .group-label input[type="checkbox"] {
+    .group-check-box {
       width: 15px;
       height: 15px;
-      margin: 0;
+      border-radius: var(--radius-xs);
+      border: 1px solid #3f3f46;
+      background: var(--bg-sunken);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       flex-shrink: 0;
-      accent-color: var(--accent);
-      cursor: pointer;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
     }
 
-    .group-text {
+    .group-check-box svg {
+      width: 11px;
+      height: 11px;
+      stroke: #ffffff;
+      stroke-width: 2.5;
+      fill: none;
+      opacity: 0;
+    }
+
+    .group-row.selected .group-check-box {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .group-row.selected .group-check-box svg {
+      opacity: 1;
+    }
+
+    .group-label:hover .group-check-box {
+      border-color: var(--accent-hover);
+    }
+
+    .group-content {
       display: flex;
-      align-items: baseline;
-      gap: 8px;
+      flex-direction: column;
+      gap: 2px;
       min-width: 0;
       flex: 1;
+    }
+
+    .group-title-line {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
       flex-wrap: wrap;
     }
 
     .group-name {
-      font-size: 13.5px;
-      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       max-width: 100%;
     }
 
+    .group-meta-line {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
     .group-membership {
       font-size: 11.5px;
-      color: var(--text-subtle);
+      color: var(--text-muted);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      max-width: 100%;
+    }
+
+    .group-error-badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.35;
+      padding: 1px 6px;
+      border-radius: var(--radius-xs);
+      background: var(--failed-bg);
+      border: 1px solid var(--failed-border);
+      color: var(--failed-text);
+      max-width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .group-status-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: var(--radius-xs);
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.35;
+      border: 1px solid var(--border);
+      white-space: nowrap;
     }
 
     .group-row-actions {
@@ -938,7 +1448,6 @@
       align-items: center;
       gap: 6px;
       flex-shrink: 0;
-      opacity: 1;
     }
 
     .delete-saved-group-btn {
@@ -946,20 +1455,22 @@
     }
 
     .delete-saved-group-btn:hover:not(:disabled) {
-      color: #ef4444;
-      background: rgba(239, 68, 68, 0.12);
+      color: var(--failed-text);
+      background: var(--failed-bg);
     }
 
     .group-reset-btn {
       font-size: 11.5px;
-      color: var(--text-muted);
-      padding: 2px 6px;
-      border-radius: 4px;
+      color: var(--text-secondary);
+      padding: 2px 7px;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-hover);
     }
 
     .group-reset-btn:hover:not(:disabled) {
-      color: var(--text);
-      background: var(--surface);
+      color: var(--text-primary);
+      border-color: var(--border-strong);
     }
 
     .inline-add-group {
@@ -967,8 +1478,8 @@
       flex-direction: column;
       gap: 8px;
       padding: 12px;
-      background: var(--surface-subtle);
-      border: 1px solid var(--border);
+      background: var(--bg-sunken);
+      border: 1px solid var(--border-strong);
       border-radius: var(--radius-sm);
     }
 
@@ -979,7 +1490,7 @@
       gap: 10px;
     }
 
-    /* Right Column: 3. Waktu Tayang & Submit */
+    /* 06. Waktu Tayang & Submit */
     .submit-section {
       margin-top: auto;
     }
@@ -993,7 +1504,7 @@
 
     .segmented-toggle {
       display: inline-flex;
-      background: var(--surface-subtle);
+      background: var(--bg-sunken);
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
       padding: 2px;
@@ -1002,172 +1513,302 @@
 
     .seg-btn {
       height: 28px;
-      padding: 0 12px;
-      border-radius: 5px;
-      font-size: 13px;
+      padding: 0 11px;
+      border-radius: var(--radius-xs);
+      font-size: 12.5px;
       font-weight: 500;
-      color: var(--text-muted);
-      transition: background-color 0.15s ease, color 0.15s ease;
+      color: var(--text-secondary);
+      transition: background-color 0.12s ease, color 0.12s ease;
     }
 
     .seg-btn:hover {
-      color: var(--text);
+      color: var(--text-primary);
     }
 
     .seg-btn.active {
-      background: var(--surface-hover);
-      color: var(--text);
+      background: var(--bg-hover);
+      color: var(--text-primary);
+      font-weight: 600;
     }
 
     /* Hints & Errors */
     .hint-line {
       font-size: 12.5px;
-      color: var(--text-muted);
+      color: var(--text-secondary);
     }
 
     .error-line {
-      font-size: 13px;
-      color: var(--dot-err);
+      font-size: 12.5px;
+      color: var(--failed-text);
     }
 
     .empty-state {
       padding: 28px 16px;
       text-align: center;
       color: var(--text-muted);
-      font-size: 13.5px;
+      font-size: 13px;
     }
 
-    /* Tab 2: Antrean */
+    /* Tab 2: Antrean (Flat Ledger + High-Contrast Status Column) */
     .filter-bar {
       display: flex;
-      align-items: center;
+      align-items: flex-end;
       justify-content: space-between;
       gap: 16px;
-      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 14px;
       flex-wrap: wrap;
     }
 
     .filter-group {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 18px;
       flex-wrap: wrap;
     }
 
     .filter-btn {
-      height: 32px;
-      padding: 0 14px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text-muted);
+      padding: 9px 0 10px;
+      border: none;
+      border-radius: 0;
+      background: transparent;
+      color: var(--text-secondary);
       font-size: 13px;
       font-weight: 500;
-      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: color 0.12s ease, border-color 0.12s ease;
+      white-space: nowrap;
     }
 
     .filter-btn:hover {
-      color: var(--text);
-      border-color: var(--border-strong);
+      color: var(--text-primary);
     }
 
     .filter-btn.active {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      color: var(--text);
+      color: var(--text-primary);
+      font-weight: 600;
+      border-bottom-color: var(--accent-hover);
     }
 
     .jobs-card {
-      background: var(--surface);
+      background: var(--bg-surface);
       border: 1px solid var(--border);
-      border-radius: var(--radius);
+      border-radius: var(--radius-md);
       overflow: hidden;
+      min-width: 0;
     }
 
     .job-row {
-      padding: 16px 20px;
+      display: grid;
+      grid-template-columns: 56px 112px minmax(0, 1fr) auto;
+      column-gap: 14px;
+      row-gap: 6px;
+      align-items: start;
+      padding: 13px 16px 13px 14px;
       border-bottom: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
+      border-left: 3px solid transparent;
+      background: transparent;
+      min-width: 0;
+      transition: background-color 0.12s ease;
+    }
+
+    .job-row:hover {
+      background: var(--bg-row-hover);
     }
 
     .job-row:last-child {
       border-bottom: none;
     }
 
-    .job-row-top {
+    .job-row.row-success { border-left-color: var(--success-bar); }
+    .job-row.row-failed { border-left-color: var(--failed-bar); }
+    .job-row.row-skipped { border-left-color: var(--skipped-bar); }
+    .job-row.row-not-joined { border-left-color: var(--not-joined-bar); }
+    .job-row.row-queued { border-left-color: var(--queued-bar); }
+    .job-row.row-running { border-left-color: var(--running-bar); }
+
+    .job-col-time {
+      padding-top: 5px;
+      min-width: 0;
+    }
+
+    .job-order {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .job-col-status {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
+      align-items: flex-start;
+      padding-top: 1px;
+    }
+
+    .job-col-main {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
     }
 
     .job-meta-left {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 7px;
       flex-wrap: wrap;
       min-width: 0;
     }
 
-    .job-order {
-      font-size: 12.5px;
-      color: var(--text-subtle);
-      font-weight: 500;
-    }
-
     .job-target-name {
-      font-size: 14px;
+      font-size: 13.5px;
       font-weight: 600;
-      color: var(--text);
+      color: var(--text-primary);
+      overflow-wrap: anywhere;
     }
 
     .job-target-name:hover {
+      color: var(--accent-muted-text);
       text-decoration: underline;
       text-underline-offset: 2px;
     }
 
     .job-account {
-      font-size: 13px;
-      color: var(--text-muted);
+      font-size: 12.5px;
+      color: var(--text-secondary);
     }
 
     .job-schedule-meta {
-      font-size: 12.5px;
-      color: var(--text-muted);
-    }
-
-    .job-status {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 13px;
-      color: var(--text-muted);
+      font-size: 12px;
+      color: var(--skipped-text);
     }
 
     .job-actions {
       display: flex;
       align-items: center;
-      gap: 12px;
+      justify-content: flex-end;
+      gap: 4px;
+      flex-wrap: wrap;
       flex-shrink: 0;
+      padding-top: 1px;
     }
 
     .job-caption {
-      font-size: 14.5px;
-      line-height: 1.6;
-      color: var(--text-muted);
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text-secondary);
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
       overflow: hidden;
       white-space: pre-line;
+      overflow-wrap: anywhere;
     }
 
-    .job-error {
+    /* Flat Left-Accent Error / Note Block */
+    .job-note-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 4px;
+      padding: 8px 12px;
+      border: none;
+      border-left: 3px solid var(--border-strong);
+      border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+      background: var(--bg-sunken);
+      min-width: 0;
+    }
+
+    .job-note-box.note-failed {
+      background: var(--failed-note-bg);
+      border-left-color: var(--failed-bar);
+    }
+
+    .job-note-box.note-skipped {
+      background: var(--skipped-note-bg);
+      border-left-color: var(--skipped-bar);
+    }
+
+    .job-note-box.note-not-joined {
+      background: var(--not-joined-note-bg);
+      border-left-color: var(--not-joined-bar);
+    }
+
+    .job-note-summary {
       font-size: 12.5px;
-      color: var(--dot-err);
+      line-height: 1.45;
+      color: var(--text-primary);
+      overflow-wrap: anywhere;
+    }
+
+    .job-note-box.note-failed .job-note-summary {
+      color: var(--failed-text);
+    }
+
+    .job-note-box.note-skipped .job-note-summary {
+      color: var(--skipped-text);
+    }
+
+    .job-note-box.note-not-joined .job-note-summary {
+      color: var(--not-joined-text);
+    }
+
+    .job-error-details {
+      border-top: 1px solid var(--border);
+      padding-top: 6px;
+      min-width: 0;
+    }
+
+    .job-error-details summary {
+      cursor: pointer;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      user-select: none;
+      list-style: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .job-error-details summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .job-error-details summary::before {
+      content: "▸";
+      font-size: 11px;
+      transition: transform 0.12s ease;
+    }
+
+    .job-error-details[open] summary::before {
+      transform: rotate(90deg);
+    }
+
+    .job-error-details summary:hover {
+      color: var(--text-primary);
+    }
+
+    .job-error-raw {
+      margin: 6px 0 0;
+      padding: 10px 12px;
+      border-radius: var(--radius-xs);
+      background: var(--bg-sunken);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-x: auto;
+      max-height: 220px;
+      overflow-y: auto;
     }
 
     /* Modals */
@@ -1175,7 +1816,7 @@
       position: fixed;
       inset: 0;
       z-index: 60;
-      background: rgba(0, 0, 0, 0.68);
+      background: rgba(0, 0, 0, 0.72);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -1186,9 +1827,9 @@
       width: 100%;
       max-width: 620px;
       max-height: 88vh;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -1207,32 +1848,43 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 16px 20px;
+      padding: 14px 18px;
       border-bottom: 1px solid var(--border);
     }
 
     .modal-title {
       margin: 0;
-      font-size: 15px;
+      font-size: 14.5px;
       font-weight: 600;
-      color: var(--text);
+      color: var(--text-primary);
     }
 
     .modal-body {
-      padding: 20px;
+      padding: 18px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      gap: 16px;
+    }
+
+    .modal-body .step-section {
+      padding: 0;
+      border-bottom: none;
+    }
+
+    .modal-body .step-divider {
+      border-top: 1px solid var(--border);
+      padding-top: 16px;
     }
 
     .modal-footer {
       display: flex;
       align-items: center;
       justify-content: flex-end;
-      gap: 10px;
-      padding: 14px 20px;
+      gap: 8px;
+      padding: 12px 18px;
       border-top: 1px solid var(--border);
+      background: var(--bg-sunken);
     }
 
     /* Accounts & Pacing Modal */
@@ -1241,8 +1893,16 @@
       flex-direction: column;
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
-      background: var(--surface-subtle);
+      background: var(--bg-sunken);
       overflow: hidden;
+    }
+
+    .account-chain-item {
+      border-bottom: 1px solid var(--border);
+    }
+
+    .account-chain-item:last-child {
+      border-bottom: none;
     }
 
     .account-chain-row {
@@ -1250,12 +1910,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 12px 14px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .account-chain-row:last-child {
-      border-bottom: none;
+      padding: 11px 14px;
     }
 
     .account-chain-info {
@@ -1272,12 +1927,12 @@
       gap: 8px;
       font-size: 13.5px;
       font-weight: 600;
-      color: var(--text);
+      color: var(--text-primary);
     }
 
     .account-chain-sub {
-      font-size: 12.5px;
-      color: var(--text-muted);
+      font-size: 12px;
+      color: var(--text-secondary);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -1285,7 +1940,7 @@
 
     .account-chain-reason {
       font-size: 12px;
-      color: var(--dot-err);
+      color: var(--failed-text);
     }
 
     .account-chain-actions {
@@ -1293,6 +1948,168 @@
       align-items: center;
       gap: 8px;
       flex-shrink: 0;
+    }
+
+    .accounts-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .inline-add-account {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .inline-add-account-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .inline-add-account-field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+    }
+
+    .inline-add-account-field.span-2 {
+      grid-column: 1 / -1;
+    }
+
+    .inline-add-account-field label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .btn-flat-cancel {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: var(--radius-xs);
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      font-weight: 500;
+      transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .btn-flat-cancel:hover:not(:disabled) {
+      background: var(--bg-hover);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .chain-action-btn {
+      height: 30px;
+      padding: 0 10px;
+      font-size: 12.5px;
+      border-radius: var(--radius-xs);
+    }
+
+    .btn-chain-delete {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 4px;
+      background: #1c1c1f;
+      border: 1px solid #2e2e33;
+      color: #d4d4d8;
+      font-size: 12.5px;
+      font-weight: 500;
+      transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .btn-chain-delete:hover:not(:disabled) {
+      background: #2f1417;
+      border-color: #5c2228;
+      color: #fca5a5;
+    }
+
+    .account-delete-confirm {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 14px;
+      background: #141416;
+      border-top: 1px solid #26262a;
+    }
+
+    .account-delete-confirm-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .account-delete-confirm-text {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .account-delete-confirm-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .account-delete-folder-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      cursor: pointer;
+      user-select: none;
+      width: fit-content;
+    }
+
+    .account-delete-folder-check input[type="checkbox"] {
+      width: 14px;
+      height: 14px;
+      margin: 0;
+      accent-color: #c2410c;
+      cursor: pointer;
+    }
+
+    .btn-danger-solid {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 4px;
+      background: #7f1d1d;
+      border: 1px solid #991b1b;
+      color: #ffffff;
+      font-size: 12.5px;
+      font-weight: 600;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .btn-danger-solid:hover:not(:disabled) {
+      background: #991b1b;
+      border-color: #b91c1c;
     }
 
     .pacing-grid {
@@ -1309,7 +2126,7 @@
 
     .pacing-field label {
       font-size: 12.5px;
-      color: var(--text-muted);
+      color: var(--text-secondary);
     }
 
     .pacing-pair {
@@ -1339,8 +2156,8 @@
     .variation-textarea {
       min-height: 110px;
       padding: 10px 12px;
-      font-size: 14px;
-      line-height: 1.55;
+      font-size: 13.5px;
+      line-height: 1.5;
       resize: vertical;
     }
 
@@ -1350,7 +2167,7 @@
       overflow: auto;
       display: flex;
       justify-content: center;
-      background: var(--bg);
+      background: var(--bg-sunken);
     }
 
     .screenshot-wrap img {
@@ -1376,11 +2193,11 @@
       display: flex;
       align-items: center;
       gap: 9px;
-      padding: 10px 14px;
-      background: var(--surface);
+      padding: 9px 13px;
+      background: var(--bg-hover);
       border: 1px solid var(--border-strong);
       border-radius: var(--radius-sm);
-      color: var(--text);
+      color: var(--text-primary);
       font-size: 13px;
       pointer-events: auto;
       transition: opacity 0.2s ease;
@@ -1391,8 +2208,27 @@
       .compose-grid {
         grid-template-columns: 1fr;
       }
+      .compose-col:first-child {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+      }
       .caption-textarea {
-        min-height: 200px;
+        min-height: 190px;
+      }
+    }
+
+    @media (max-width: 768px) {
+      .job-row {
+        grid-template-columns: auto minmax(0, 1fr);
+        column-gap: 10px;
+      }
+      .job-col-main,
+      .job-actions {
+        grid-column: 1 / -1;
+      }
+      .job-actions {
+        justify-content: flex-start;
+        padding-top: 4px;
       }
     }
 
@@ -1409,8 +2245,8 @@
       .switch-label-text {
         display: none;
       }
-      .compose-card {
-        padding: 18px;
+      .step-section {
+        padding: 16px;
       }
       .account-summary-row {
         flex-direction: column;
@@ -1423,20 +2259,31 @@
       .pacing-grid {
         grid-template-columns: 1fr;
       }
+      .inline-add-account-grid {
+        grid-template-columns: 1fr;
+      }
       .ai-compact-row {
         flex-direction: column;
       }
       .ai-compact-btn {
-        min-height: 38px;
+        min-height: 36px;
+      }
+      .groups-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .groups-toolbar-right {
+        justify-content: space-between;
       }
     }
   </style>
 </head>
 <body>
-  <!-- Header Atas (1 Baris Rapi, Maksimal 4 Kontrol) -->
+  <!-- Topbar -->
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand-group">
+        <span class="brand-mark" aria-hidden="true">H</span>
         <h1 class="brand-title">Hermes</h1>
         <div class="status-inline">
           <span id="header-status-dot" class="dot dot-idle"></span>
@@ -1491,14 +2338,14 @@
   </header>
 
   <main class="container">
-    <!-- Navigasi 2 Tab -->
+    <!-- Navigasi Utama -->
     <nav class="tabs-bar" aria-label="Navigasi Utama">
       <button id="tab-btn-compose" type="button" class="tab-btn active">
         Buat Sebaran
       </button>
       <button id="tab-btn-queue" type="button" class="tab-btn tabular">
         <span>Antrean</span>
-        <span id="tab-pending-count" class="tab-count">0</span>
+        <span id="tab-pending-count" class="tab-count mono">0</span>
       </button>
     </nav>
 
@@ -1526,12 +2373,15 @@
     <!-- Tab 1: Buat Sebaran -->
     <section id="panel-compose" class="tab-panel">
       <form id="add-job-form" class="compose-grid" novalidate>
-        <!-- Kolom Kiri: Materi Unit (Langkah 1-3) -->
-        <div class="compose-card">
-          <!-- 1. Hermes AI -->
+        <!-- Kolom Kiri: Materi Postingan (01-03) -->
+        <div class="compose-col">
+          <!-- 01. Hermes AI -->
           <div class="step-section">
             <div class="step-header">
-              <label for="ai-prompt-input" class="section-title">1. Hermes AI</label>
+              <label for="ai-prompt-input" class="step-title-wrap">
+                <span class="step-code">01</span>
+                <span class="section-title">Hermes AI</span>
+              </label>
             </div>
             <div class="ai-compact-row">
               <textarea
@@ -1548,12 +2398,15 @@
             <div id="ai-prompt-error" class="error-line hidden"></div>
           </div>
 
-          <!-- 2. Foto / Video Unit -->
-          <div class="step-section step-divider">
+          <!-- 02. Foto / Video Unit -->
+          <div class="step-section">
             <div class="step-header">
-              <span id="media-field-label" class="section-title">2. Foto / Video Unit</span>
+              <div class="step-title-wrap">
+                <span class="step-code">02</span>
+                <span id="media-field-label" class="section-title">Foto / Video Unit</span>
+              </div>
               <div class="header-actions">
-                <span id="image-count-badge" class="muted tabular" style="font-size: 12.5px;">0/10</span>
+                <span id="image-count-badge" class="muted mono" style="font-size: 12.5px;">0/10</span>
                 <button id="btn-clear-images" type="button" class="btn-link-sm hidden">
                   Hapus semua
                 </button>
@@ -1564,7 +2417,7 @@
               id="job-images-input"
               type="file"
               multiple
-              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+              accept=".jpg,.jpeg,.png,.webp,.jfif,.mp4,.mov,.webm,.m4v,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,video/x-m4v"
               class="hidden"
             />
 
@@ -1583,12 +2436,15 @@
             <div id="image-preview-grid" class="image-grid hidden"></div>
           </div>
 
-          <!-- 3. Caption Utama -->
-          <div class="step-section step-divider caption-section">
+          <!-- 03. Caption Utama -->
+          <div class="step-section caption-section">
             <div class="step-header">
-              <label for="job-caption" class="section-title">3. Caption Utama</label>
+              <label for="job-caption" class="step-title-wrap">
+                <span class="step-code">03</span>
+                <span class="section-title">Caption Utama</span>
+              </label>
               <div class="header-actions">
-                <span id="caption-char-count" class="muted tabular" style="font-size: 12.5px;">0</span>
+                <span id="caption-char-count" class="muted mono" style="font-size: 12.5px;">0</span>
                 <select id="template-select" class="select-inline" aria-label="Pilih gaya template">
                   <option value="">Gaya template...</option>
                 </select>
@@ -1616,12 +2472,15 @@
           </div>
         </div>
 
-        <!-- Kolom Kanan: Akun Aktif, Grup & Jadwal (Langkah 1-3) -->
-        <div class="compose-card">
-          <!-- 1. Akun Utama (1 Baris Ringkas) -->
+        <!-- Kolom Kanan: Pengaturan Sebaran (04-06) -->
+        <div class="compose-col">
+          <!-- 04. Akun Utama -->
           <div class="step-section">
             <div class="step-header">
-              <span class="section-title">1. Akun Utama</span>
+              <div class="step-title-wrap">
+                <span class="step-code">04</span>
+                <span class="section-title">Akun Utama</span>
+              </div>
               <button id="btn-open-accounts-modal" type="button" class="btn-link-sm">
                 Atur Cadangan &amp; Jeda
               </button>
@@ -1637,23 +2496,26 @@
               </div>
               <div class="account-summary-right">
                 <div class="quota-line">
-                  <span id="active-account-quota-text" class="tabular">0 / 150 grup hari ini</span>
+                  <span id="active-account-quota-text" class="mono">0 / 150 grup hari ini</span>
                   <div class="quota-track">
                     <div id="active-account-quota-fill" class="quota-fill" style="width: 0%"></div>
                   </div>
                 </div>
                 <span id="standby-accounts-summary" class="standby-summary">0 akun cadangan siaga</span>
-                <span id="active-account-shift-summary" class="standby-summary tabular">Shift: 0/45 grup • Estafet otomatis aktif</span>
+                <span id="active-account-shift-summary" class="standby-summary mono">Shift: 0/45 grup • Estafet otomatis aktif</span>
               </div>
             </div>
 
             <div id="profile-login-warning" class="hint-line hidden"></div>
           </div>
 
-          <!-- 2. Target Sebaran -->
-          <div class="step-section step-divider">
+          <!-- 05. Target Sebaran -->
+          <div class="step-section">
             <div class="step-header">
-              <span class="section-title">2. Target Sebaran</span>
+              <div class="step-title-wrap">
+                <span class="step-code">05</span>
+                <span class="section-title">Target Sebaran</span>
+              </div>
             </div>
 
             <div id="platforms-grid" class="platforms-grid">
@@ -1672,30 +2534,81 @@
             </div>
 
             <div id="groups-field-block" class="groups-box">
-              <div class="step-header">
-                <span id="groups-selected-counter" class="section-sublabel tabular">
-                  Grup Tujuan (0 dipilih)
-                </span>
-                <div class="header-actions">
-                  <button id="btn-open-bulk-groups" type="button" class="btn-link-sm">
-                    + Import Massal
-                  </button>
-                  <button id="btn-toggle-add-group" type="button" class="btn-link-sm">
+              <div class="groups-head-row">
+                <div class="groups-title-counter">
+                  <span class="section-sublabel">Grup Tujuan</span>
+                  <span id="groups-selected-counter" class="selected-counter-pill mono">
+                    0 dipilih
+                  </span>
+                </div>
+              </div>
+
+              <!-- 1 Baris Toolbar Rapi -->
+              <div class="groups-toolbar">
+                <div class="groups-toolbar-left">
+                  <button id="btn-toggle-add-group" type="button" class="btn-toolbar btn-toolbar-accent">
                     + Tambah
                   </button>
-                  <button id="btn-select-all-groups" type="button" class="btn-link-sm">
-                    Pilih Semua
-                  </button>
-                  <button id="btn-reset-groups" type="button" class="btn-link-sm">
-                    Reset
-                  </button>
-                  <button id="btn-delete-selected-groups" type="button" class="btn-link-sm btn-link-danger hidden" disabled>
-                    Hapus Terpilih
-                  </button>
-                  <button id="btn-delete-all-groups" type="button" class="btn-link-sm btn-link-danger hidden">
-                    Hapus Semua
+                  <button id="btn-open-bulk-groups" type="button" class="btn-toolbar">
+                    Import
                   </button>
                 </div>
+
+                <div class="groups-toolbar-right">
+                  <button id="btn-select-all-groups" type="button" class="btn-toolbar">
+                    Pilih Semua
+                  </button>
+                  <button id="btn-reset-groups" type="button" class="btn-toolbar">
+                    Bersihkan Pilihan
+                  </button>
+
+                  <div class="toolbar-dropdown" id="groups-more-dropdown">
+                    <button
+                      id="btn-groups-more-menu"
+                      type="button"
+                      class="btn-toolbar"
+                      aria-haspopup="true"
+                      aria-expanded="false"
+                    >
+                      Aksi &#9662;
+                    </button>
+                    <div id="groups-more-menu" class="toolbar-dropdown-menu hidden" role="menu">
+                      <button
+                        id="btn-delete-failed-groups"
+                        type="button"
+                        role="menuitem"
+                        class="dropdown-item dropdown-item-danger hidden"
+                      >
+                        Hapus Semua Gagal (0)
+                      </button>
+                      <button
+                        id="btn-delete-selected-groups"
+                        type="button"
+                        role="menuitem"
+                        class="dropdown-item dropdown-item-danger hidden"
+                        disabled
+                      >
+                        Hapus Terpilih (0)
+                      </button>
+                      <div id="groups-more-divider" class="dropdown-divider hidden"></div>
+                      <button
+                        id="btn-delete-all-groups"
+                        type="button"
+                        role="menuitem"
+                        class="dropdown-item dropdown-item-danger hidden"
+                      >
+                        Hapus Semua Grup
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="group-filter-bar" class="group-filter-bar" role="group" aria-label="Filter status grup">
+                <button type="button" data-group-filter="all" class="group-filter-tab active tabular">Semua (0)</button>
+                <button type="button" data-group-filter="joined" class="group-filter-tab tabular">Sudah Join (0)</button>
+                <button type="button" data-group-filter="not_joined" class="group-filter-tab tabular">Belum Join (0)</button>
+                <button type="button" data-group-filter="failed" class="group-filter-tab tabular">Gagal / Dibatasi (0)</button>
               </div>
 
               <input
@@ -1733,15 +2646,18 @@
 
               <label id="auto-join-option-wrap" class="check-inline" for="auto-join-if-needed">
                 <input id="auto-join-if-needed" type="checkbox" />
-                <span>Ajukan gabung otomatis jika akun belum join (tetap aktif saat Dry Run untuk cek &amp; request join)</span>
+                <span>Ajukan gabung otomatis (tanpa batas) — tetap aktif saat Dry Run untuk cek &amp; request join</span>
               </label>
             </div>
           </div>
 
-          <!-- 3. Waktu Tayang & Tombol Kirim -->
-          <div class="step-section step-divider submit-section">
+          <!-- 06. Waktu Tayang & Tombol Kirim -->
+          <div class="step-section submit-section">
             <div class="schedule-row">
-              <span class="section-title">3. Waktu Tayang</span>
+              <div class="step-title-wrap">
+                <span class="step-code">06</span>
+                <span class="section-title">Waktu Tayang</span>
+              </div>
               <div class="segmented-toggle" role="group" aria-label="Waktu Tayang">
                 <button id="btn-schedule-now" type="button" class="seg-btn active">Sekarang</button>
                 <button id="btn-schedule-later" type="button" class="seg-btn">Jadwalkan</button>
@@ -1767,13 +2683,15 @@
     <!-- Tab 2: Antrean -->
     <section id="panel-queue" class="tab-panel hidden">
       <div class="filter-bar">
-        <div class="filter-group">
-          <button type="button" data-filter="ALL" class="filter-btn active">Semua</button>
-          <button type="button" data-filter="PENDING" class="filter-btn">Menunggu</button>
-          <button type="button" data-filter="SUCCESS" class="filter-btn">Selesai</button>
-          <button type="button" data-filter="FAILED" class="filter-btn">Gagal</button>
+        <div id="queue-filter-group" class="filter-group">
+          <button type="button" data-filter="ALL" class="filter-btn active tabular">Semua (0)</button>
+          <button type="button" data-filter="PENDING" class="filter-btn tabular">Menunggu (0)</button>
+          <button type="button" data-filter="SUCCESS" class="filter-btn tabular">Berhasil (0)</button>
+          <button type="button" data-filter="FAILED" class="filter-btn tabular">Gagal (0)</button>
+          <button type="button" data-filter="SKIPPED" class="filter-btn tabular">Dilewati (0)</button>
+          <button type="button" data-filter="NOT_JOINED" class="filter-btn tabular">Belum Join (0)</button>
         </div>
-        <button id="btn-cleanup-history" type="button" class="btn-link-sm">
+        <button id="btn-cleanup-history" type="button" class="btn-ghost-sm">
           Bersihkan Riwayat
         </button>
       </div>
@@ -1791,7 +2709,57 @@
       </div>
       <div class="modal-body">
         <div class="step-section">
-          <span class="section-title">Daftar Akun (Utama &amp; Cadangan)</span>
+          <div class="accounts-section-head">
+            <span class="section-title">Daftar Akun (Utama &amp; Cadangan)</span>
+            <button id="btn-toggle-add-account" type="button" class="btn-toolbar btn-toolbar-accent">
+              + Tambah Akun
+            </button>
+          </div>
+
+          <div id="add-account-form" class="inline-add-account hidden">
+            <div class="inline-add-account-grid">
+              <div class="inline-add-account-field">
+                <label for="new-account-id">ID Profil</label>
+                <input
+                  id="new-account-id"
+                  type="text"
+                  placeholder="akun-6"
+                  autocomplete="off"
+                  class="input mono"
+                />
+              </div>
+              <div class="inline-add-account-field">
+                <label for="new-account-label">Catatan / Nama (Opsional)</label>
+                <input
+                  id="new-account-label"
+                  type="text"
+                  placeholder="Misal: Akun cadangan HP 2"
+                  autocomplete="off"
+                  class="input"
+                />
+              </div>
+              <div class="inline-add-account-field span-2">
+                <label for="new-account-proxy">Proxy (Opsional)</label>
+                <input
+                  id="new-account-proxy"
+                  type="text"
+                  placeholder="http://user:pass@host:port"
+                  autocomplete="off"
+                  class="input mono"
+                />
+              </div>
+            </div>
+            <div id="add-account-error" class="error-line hidden"></div>
+            <div class="inline-add-actions">
+              <button id="btn-cancel-add-account" type="button" class="btn-flat-cancel">
+                Batal
+              </button>
+              <button id="btn-save-account" type="button" class="btn-primary" style="height: 32px;">
+                Simpan &amp; Buka Login
+              </button>
+            </div>
+          </div>
+
           <div id="account-chain-list" class="account-chain-list"></div>
         </div>
 
@@ -1831,7 +2799,7 @@
               <label for="cfg-min-delay">Jeda antar-grup (detik)</label>
               <div class="pacing-pair">
                 <input id="cfg-min-delay" type="number" min="0" class="input tabular" />
-                <span class="muted">–</span>
+                <span class="muted">&ndash;</span>
                 <input id="cfg-max-delay" type="number" min="0" class="input tabular" />
               </div>
             </div>
@@ -1844,6 +2812,11 @@
             <div id="cfg-batch-size-wrap" class="pacing-field hidden">
               <label for="cfg-batch-size">Kloter tanpa estafet (grup)</label>
               <input id="cfg-batch-size" type="number" min="1" class="input tabular" />
+            </div>
+
+            <div id="cfg-non-relay-batch-cooldown-wrap" class="pacing-field hidden">
+              <label for="cfg-non-relay-batch-cooldown">Istirahat kloter tanpa estafet (menit)</label>
+              <input id="cfg-non-relay-batch-cooldown" type="number" min="0" class="input tabular" />
             </div>
           </div>
         </div>
@@ -1903,7 +2876,7 @@
           style="min-height: 220px; padding: 12px 14px;"
         ></textarea>
         <div class="step-header">
-          <span id="bulk-groups-count-hint" class="muted tabular" style="font-size: 12.5px;">0 URL terdeteksi</span>
+          <span id="bulk-groups-count-hint" class="muted mono" style="font-size: 12.5px;">0 URL terdeteksi</span>
           <span id="bulk-groups-error" class="error-line hidden"></span>
         </div>
       </div>
@@ -1950,10 +2923,10 @@
 
   <script>
     const MAX_UPLOAD_FILES = 10;
-    const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
-    const ALLOWED_IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
-    const ALLOWED_VIDEO_MIME = new Set(['video/mp4', 'video/quicktime', 'video/webm']);
-    const ALLOWED_VIDEO_EXT = /\.(mp4|mov|webm)$/i;
+    const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/jfif', 'image/png', 'image/webp']);
+    const ALLOWED_IMAGE_EXT = /\.(jpe?g|png|webp|jfif)$/i;
+    const ALLOWED_VIDEO_MIME = new Set(['video/mp4', 'video/quicktime', 'video/webm', 'video/x-m4v', 'video/m4v']);
+    const ALLOWED_VIDEO_EXT = /\.(mp4|mov|webm|m4v)$/i;
     const FB_GROUP_URL_REGEX = /^https?:\/\/(www\.|m\.|web\.)?facebook\.com\/groups\/[^/\s?#]+/i;
 
     const PLATFORM_LABELS = {
@@ -1992,6 +2965,7 @@
     const selectedSavedGroupUrls = new Set();
     let savedGroupsInitialized = false;
     let lastMembershipSyncKey = '';
+    let activeGroupFilter = 'all';
 
     let captionTemplates = [];
     let activeTemplateId = null;
@@ -2005,6 +2979,8 @@
     let activeAiCaptionKey = 'main';
     let lastVariationsSource = 'template';
 
+    const expandedErrorJobIds = new Set();
+
     function escapeHtml(text) {
       return String(text ?? '')
         .replace(/&/g, '&amp;')
@@ -2012,6 +2988,73 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+    }
+
+    function stripAnsiClient(value) {
+      return String(value ?? '')
+        .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
+        .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
+        .replace(/(?:\u001b)?\[(?:[0-9]{1,3}(?:;[0-9]{1,3})*)m/g, '');
+    }
+
+    function formatClientError(rawMessage) {
+      const clean = stripAnsiClient(rawMessage || '').replace(/\r\n/g, '\n').trim();
+      if (!clean) {
+        return null;
+      }
+
+      const isVerbose =
+        /call log:/i.test(clean) ||
+        /locator resolved to/i.test(clean) ||
+        /waiting for locator\(/i.test(clean) ||
+        /strict mode violation/i.test(clean) ||
+        /<[a-z][a-z0-9-]*\s+[^>]{16,}>/i.test(clean) ||
+        clean.includes('\n') ||
+        clean.length > 220;
+
+      if (!isVerbose) {
+        return { summary: clean, detail: null };
+      }
+
+      const timeoutMatch = /Timeout\s+(\d+\s*ms)/i.exec(clean);
+      const timeoutLabel = timeoutMatch ? `Timeout ${timeoutMatch[1]}` : 'Timeout';
+      const lower = clean.toLowerCase();
+
+      let summary = '';
+      if (lower.includes('to be detached') && (lower.includes('dialog') || lower.includes('textbox'))) {
+        summary = `Dialog posting Facebook tidak tertutup setelah dikirim (${timeoutLabel}). Cek apakah postingan tertahan validasi atau moderasi grup.`;
+      } else if (
+        (lower.includes('timeout') || lower.includes('waiting for')) &&
+        (lower.includes('textbox') || lower.includes('contenteditable'))
+      ) {
+        summary = `Kotak tulis postingan grup tidak ditemukan atau belum siap (${timeoutLabel}).`;
+      } else if (
+        (lower.includes('timeout') || lower.includes('waiting for')) &&
+        (lower.includes('input[type="file"]') || lower.includes('file'))
+      ) {
+        summary = `Input unggah foto/video tidak merespons (${timeoutLabel}).`;
+      } else if (
+        (lower.includes('timeout') || lower.includes('waiting for')) &&
+        lower.includes('dialog')
+      ) {
+        summary = `Dialog Facebook tidak merespons sesuai batas waktu (${timeoutLabel}).`;
+      } else if (lower.includes('strict mode violation')) {
+        summary = 'Elemen target tidak unik pada halaman Facebook (strict mode violation).';
+      } else if (lower.includes('target page, context or browser has been closed')) {
+        summary = 'Halaman atau browser tertutup sebelum proses posting selesai.';
+      } else if (lower.includes('net::err_') || lower.includes('page.goto')) {
+        summary = 'Gagal memuat halaman target (gangguan jaringan atau halaman tidak merespons).';
+      } else {
+        const beforeCallLog = clean.split(/call log:/i)[0] || clean;
+        const firstLine =
+          beforeCallLog
+            .split('\n')
+            .map((line) => line.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+            .find(Boolean) || clean.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        summary = firstLine.length > 160 ? `${firstLine.slice(0, 157)}...` : firstLine;
+      }
+
+      return { summary, detail: clean };
     }
 
     function formatClock(totalSeconds) {
@@ -2055,6 +3098,15 @@
     function cleanGroupUrl(url) {
       if (!url) return '';
       return url.replace(/^https?:\/\/(www\.|m\.|web\.)?/i, '').replace(/\/$/, '');
+    }
+
+    function formatGroupNameHtml(name) {
+      const text = String(name ?? '');
+      const match = /^(Grup\s+)(\d{5,})$/i.exec(text.trim());
+      if (match) {
+        return `${escapeHtml(match[1])}<span class="mono">${escapeHtml(match[2])}</span>`;
+      }
+      return escapeHtml(text);
     }
 
     function showToast(message, type = 'ok') {
@@ -2204,7 +3256,7 @@
       if (phase === 'POSTING' && state.activeJob) {
         const aj = state.activeJob;
         strip.classList.remove('hidden');
-        rDot.className = 'dot dot-ok';
+        rDot.className = 'dot dot-orange';
         const stepPart = aj.stepIndex > 0 ? `Langkah ${aj.stepIndex}/${aj.totalSteps}: ${aj.stepLabel}` : aj.stepLabel;
         rText.textContent = `${aj.profileName} · ${stepPart}`;
         const pct = aj.totalSteps > 0 ? Math.min(100, Math.round((aj.stepIndex / aj.totalSteps) * 100)) : 0;
@@ -2227,7 +3279,11 @@
         strip.classList.remove('hidden');
         rDot.className = 'dot dot-err';
         const prefix = state.lastError.profileName ? `${state.lastError.profileName}: ` : '';
-        rText.textContent = `${prefix}${state.lastError.message}`;
+        const errDisplay =
+          state.lastError.summary ||
+          formatClientError(state.lastError.message)?.summary ||
+          stripAnsiClient(state.lastError.message);
+        rText.textContent = `${prefix}${errDisplay}`;
         if (state.lastError.screenshotUrl) {
           rShot.classList.remove('hidden');
           rShot.onclick = () => openScreenshotModal(state.lastError.screenshotUrl, 'Error Screenshot');
@@ -2242,7 +3298,7 @@
       }
     }
 
-    // Accounts (1 Akun Utama + Modal Cadangan & Jeda)
+    // Accounts (1. Akun Utama + Modal Cadangan & Jeda)
     function getSelectedJobProfiles() {
       if (currentState?.activeProfile) {
         return [currentState.activeProfile];
@@ -2282,16 +3338,41 @@
       const lines = [p.name];
       if (p.fbName) lines.push(`FB: ${p.fbName}`);
       if (p.fbUsername) lines.push(`Username: ${p.fbUsername}`);
-      if (p.fbEmail) lines.push(`Email: ${p.fbEmail}`);
+      if (p.fbEmail || p.email) lines.push(`Email: ${p.fbEmail || p.email}`);
+      if (p.label && p.label !== p.name && p.label !== (p.fbEmail || p.email)) lines.push(`Label: ${p.label}`);
+      if (p.proxyServer) lines.push(`Proxy: ${p.proxyServer}`);
       if (p.fbProfileUrl) lines.push(`URL: ${p.fbProfileUrl}`);
-      if (p.accountStatusReason) lines.push(`Status: ${p.accountStatusReason}`);
+      if (p.accountStatusReason) lines.push(`Status: ${stripAnsiClient(p.accountStatusReason)}`);
       return lines.join('\n');
+    }
+
+    function formatProfileIdentity(p) {
+      if (!p) return '';
+      const strVal = (v) => (typeof v === 'string' ? v.trim() : '');
+      const fbName = strVal(p.fbName);
+      const emailVal = strVal(p.fbEmail) || strVal(p.email);
+      const fbUsername = strVal(p.fbUsername);
+      const labelVal = strVal(p.label);
+      const profileName = strVal(p.name);
+      const customLabel = labelVal && labelVal !== profileName ? labelVal : '';
+      const parts = [];
+      if (fbName) parts.push(fbName);
+      if (emailVal) {
+        parts.push(emailVal);
+      } else if (fbUsername) {
+        parts.push(`@${fbUsername}`);
+      }
+      if (customLabel && !parts.includes(customLabel)) {
+        parts.push(customLabel);
+      }
+      return parts.join(' · ');
     }
 
     function updateRelayConfigVisibility() {
       const relayBtn = el('cfg-relay-enabled');
       const relayOn = relayBtn ? relayBtn.getAttribute('aria-checked') !== 'false' : true;
       el('cfg-batch-size-wrap')?.classList.toggle('hidden', relayOn);
+      el('cfg-non-relay-batch-cooldown-wrap')?.classList.toggle('hidden', relayOn);
     }
 
     function syncPacingInputsFromState(state) {
@@ -2302,6 +3383,7 @@
         ['cfg-min-delay', pacing.minDelaySeconds ?? state?.config?.minDelaySec ?? 35],
         ['cfg-max-delay', pacing.maxDelaySeconds ?? state?.config?.maxDelaySec ?? 75],
         ['cfg-batch-cooldown', pacing.batchCooldownMinutes ?? state?.config?.batchCooldownMinutes ?? 60],
+        ['cfg-non-relay-batch-cooldown', pacing.nonRelayBatchCooldownMinutes ?? state?.config?.nonRelayBatchCooldownMinutes ?? 10],
         ['cfg-batch-size', pacing.batchSize ?? state?.config?.batchSize ?? 20],
         ['cfg-daily-limit', pacing.dailyLimitPerAccount ?? state?.config?.maxPostsPerAccountPerDay ?? 150],
       ];
@@ -2324,6 +3406,18 @@
       }
     }
 
+    let pendingDeleteProfileId = null;
+    let pendingDeleteIncludeFolder = false;
+    let pendingDeleteError = '';
+    let pendingDeleteBusy = false;
+
+    function resetPendingDeleteAccount() {
+      pendingDeleteProfileId = null;
+      pendingDeleteIncludeFolder = false;
+      pendingDeleteError = '';
+      pendingDeleteBusy = false;
+    }
+
     function renderAccountControlPanel(state) {
       const profiles = state?.profiles || [];
       const hasActiveProfileField = Boolean(state && Object.prototype.hasOwnProperty.call(state, 'activeProfile'));
@@ -2344,6 +3438,8 @@
       const shiftMaxPosts = state?.pacing?.shiftMaxPosts || state?.config?.shiftMaxPosts || 45;
       const batchCooldownMinutes =
         state?.pacing?.batchCooldownMinutes ?? state?.config?.batchCooldownMinutes ?? 60;
+      const nonRelayBatchCooldownMinutes =
+        state?.pacing?.nonRelayBatchCooldownMinutes ?? state?.config?.nonRelayBatchCooldownMinutes ?? 10;
 
       const dotEl = el('active-account-dot');
       const titleEl = el('active-account-title');
@@ -2372,7 +3468,7 @@
           const shiftPosts = Number(activeObj?.shiftPostCount || 0);
           shiftSummaryEl.textContent = `Shift: ${shiftPosts}/${shiftMaxPosts} grup • Estafet otomatis aktif`;
         } else {
-          shiftSummaryEl.textContent = `Estafet nonaktif • Istirahat kloter ${batchCooldownMinutes} mnt`;
+          shiftSummaryEl.textContent = `Estafet nonaktif • Istirahat kloter ${nonRelayBatchCooldownMinutes} mnt`;
         }
       }
 
@@ -2390,15 +3486,11 @@
 
         if (dotEl) dotEl.className = `dot ${dotCls}`;
         if (titleEl) titleEl.textContent = activeObj.name;
-        const identityParts = [activeObj.fbName, activeObj.fbEmail || (activeObj.fbUsername ? `@${activeObj.fbUsername}` : '')]
-          .filter(Boolean);
+        const activeIdentity = formatProfileIdentity(activeObj);
         if (metaEl) {
           metaEl.textContent =
-            identityParts.length > 0
-              ? identityParts.join(' · ')
-              : activeObj.hasProfileDir
-                ? 'Profil siap dipakai'
-                : 'Belum login';
+            activeIdentity ||
+            (activeObj.hasProfileDir ? 'Profil siap dipakai' : 'Belum login');
         }
         if (quotaFillEl) quotaFillEl.style.width = `${pct}%`;
         if (quotaTextEl) quotaTextEl.textContent = `${postsToday} / ${acctLimit} grup hari ini`;
@@ -2417,6 +3509,19 @@
 
       const chainList = el('account-chain-list');
       if (chainList) {
+        if (pendingDeleteProfileId) {
+          const targetProfile = profiles.find((p) => p.name === pendingDeleteProfileId);
+          const targetStatus = targetProfile
+            ? targetProfile.accountStatus || (targetProfile.name === activeName ? 'active' : 'standby')
+            : '';
+          const targetIsActive = Boolean(
+            targetProfile && targetStatus === 'active' && targetProfile.name === activeName
+          );
+          if (!targetProfile || targetIsActive || profiles.length <= 1) {
+            resetPendingDeleteAccount();
+          }
+        }
+
         if (profiles.length === 0) {
           chainList.innerHTML = '<div class="empty-state">Belum ada akun terdaftar.</div>';
         } else {
@@ -2451,19 +3556,35 @@
                       ? 'dot-warn'
                       : 'dot-idle';
 
-              const identity = [p.fbName, p.fbEmail || (p.fbUsername ? `@${p.fbUsername}` : '')]
-                .filter(Boolean)
-                .join(' · ') || (p.hasProfileDir ? 'Profil tersimpan' : 'Belum login');
+              const identity = formatProfileIdentity(p);
               const quotaInfo = `${p.postsToday || 0}/${p.maxPostsPerDay || dailyLimit} grup`;
+              const subText = identity ? `${identity} · ${quotaInfo}` : quotaInfo;
+              const reasonText = p.accountStatusReason ? stripAnsiClient(p.accountStatusReason) : '';
               const reasonHtml =
-                (isBanned || isLimit) && p.accountStatusReason
-                  ? `<div class="account-chain-reason">${escapeHtml(p.accountStatusReason)}</div>`
+                (isBanned || isLimit) && reasonText
+                  ? `<div class="account-chain-reason">${escapeHtml(reasonText)}</div>`
                   : '';
 
               const actionsHtml = [];
               if (!isActive) {
                 actionsHtml.push(
-                  `<button type="button" data-activate-profile="${escapeHtml(p.name)}" class="btn-secondary chain-activate-btn" style="height: 30px; padding: 0 10px; font-size: 12.5px;">Jadikan Aktif</button>`
+                  `<button type="button" data-activate-profile="${escapeHtml(p.name)}" class="btn-secondary chain-activate-btn chain-action-btn">Jadikan Aktif</button>`
+                );
+              }
+              actionsHtml.push(
+                `<button type="button" data-login-profile="${escapeHtml(p.name)}" class="btn-secondary chain-login-btn chain-action-btn">Buka Login</button>`
+              );
+              if (isActive) {
+                actionsHtml.push(
+                  `<button type="button" disabled title="Jadikan akun lain aktif dulu untuk menghapus" class="btn-chain-delete">Hapus</button>`
+                );
+              } else if (profiles.length <= 1) {
+                actionsHtml.push(
+                  `<button type="button" disabled title="Tidak bisa menghapus satu-satunya akun tersisa" class="btn-chain-delete">Hapus</button>`
+                );
+              } else {
+                actionsHtml.push(
+                  `<button type="button" data-delete-profile="${escapeHtml(p.name)}" class="btn-chain-delete chain-delete-btn">Hapus</button>`
                 );
               }
               if (isCooling) {
@@ -2476,18 +3597,41 @@
                 );
               }
 
-              return `
-                <div class="account-chain-row" title="${escapeHtml(buildProfileTooltip(p))}">
-                  <div class="account-chain-info">
-                    <div class="account-chain-title">
-                      <span class="dot ${dotCls}"></span>
-                      <span>${escapeHtml(p.name)}</span>
-                      <span class="muted" style="font-weight: 400; font-size: 12.5px;">· ${escapeHtml(statusLabel)}</span>
+              const isConfirmOpen = pendingDeleteProfileId === p.name;
+              const confirmBarHtml = isConfirmOpen
+                ? `
+                  <div class="account-delete-confirm">
+                    <div class="account-delete-confirm-top">
+                      <span class="account-delete-confirm-text">Hapus ${escapeHtml(p.name)} dari daftar?</span>
+                      <div class="account-delete-confirm-actions">
+                        <button type="button" class="btn-flat-cancel chain-delete-cancel-btn" style="height: 30px;" ${pendingDeleteBusy ? 'disabled' : ''}>Batal</button>
+                        <button type="button" data-confirm-delete-profile="${escapeHtml(p.name)}" class="btn-danger-solid chain-delete-confirm-btn" ${pendingDeleteBusy ? 'disabled' : ''}>${pendingDeleteBusy ? 'Menghapus...' : 'Ya, Hapus'}</button>
+                      </div>
                     </div>
-                    <div class="account-chain-sub tabular">${escapeHtml(identity)} · ${escapeHtml(quotaInfo)}</div>
-                    ${reasonHtml}
+                    <label class="account-delete-folder-check">
+                      <input type="checkbox" class="chain-delete-folder-checkbox" ${pendingDeleteIncludeFolder ? 'checked' : ''} ${pendingDeleteBusy ? 'disabled' : ''} />
+                      <span>Hapus juga folder data login Brave</span>
+                    </label>
+                    ${pendingDeleteError ? `<div class="error-line">${escapeHtml(pendingDeleteError)}</div>` : ''}
                   </div>
-                  ${actionsHtml.length > 0 ? `<div class="account-chain-actions">${actionsHtml.join('')}</div>` : ''}
+                `
+                : '';
+
+              return `
+                <div class="account-chain-item">
+                  <div class="account-chain-row" title="${escapeHtml(buildProfileTooltip(p))}">
+                    <div class="account-chain-info">
+                      <div class="account-chain-title">
+                        <span class="dot ${dotCls}"></span>
+                        <span>${escapeHtml(p.name)}</span>
+                        <span class="muted" style="font-weight: 400; font-size: 12.5px;">· ${escapeHtml(statusLabel)}</span>
+                      </div>
+                      <div class="account-chain-sub tabular">${escapeHtml(subText)}</div>
+                      ${reasonHtml}
+                    </div>
+                    ${actionsHtml.length > 0 ? `<div class="account-chain-actions">${actionsHtml.join('')}</div>` : ''}
+                  </div>
+                  ${confirmBarHtml}
                 </div>
               `;
             })
@@ -2501,6 +3645,13 @@
     }
 
     // Event delegation for account chain actions
+    el('account-chain-list').addEventListener('change', (e) => {
+      const folderCheckbox = e.target.closest('.chain-delete-folder-checkbox');
+      if (folderCheckbox) {
+        pendingDeleteIncludeFolder = Boolean(folderCheckbox.checked);
+      }
+    });
+
     el('account-chain-list').addEventListener('click', async (e) => {
       const activateBtn = e.target.closest('.chain-activate-btn');
       if (activateBtn) {
@@ -2514,6 +3665,98 @@
         } catch (err) {
           showToast(err.message || 'Gagal mengaktifkan akun', 'error');
           activateBtn.disabled = false;
+        }
+        return;
+      }
+
+      const loginBtn = e.target.closest('.chain-login-btn');
+      if (loginBtn) {
+        const name = loginBtn.getAttribute('data-login-profile');
+        if (!name) return;
+        const originalText = loginBtn.textContent;
+        loginBtn.disabled = true;
+        loginBtn.textContent = 'Membuka...';
+        try {
+          const res = await postJson(`/api/profiles/${encodeURIComponent(name)}/open-login`, {});
+          if (res.state) renderState(res.state);
+          showToast(res.message || `Jendela Brave dibuka untuk ${name}`);
+        } catch (err) {
+          showToast(err.message || 'Gagal membuka jendela login Brave', 'error');
+        } finally {
+          loginBtn.disabled = false;
+          loginBtn.textContent = originalText || 'Buka Login';
+        }
+        return;
+      }
+
+      const deleteBtn = e.target.closest('.chain-delete-btn');
+      if (deleteBtn) {
+        if (pendingDeleteBusy) return;
+        const name = deleteBtn.getAttribute('data-delete-profile');
+        if (!name) return;
+        if (pendingDeleteProfileId === name) {
+          resetPendingDeleteAccount();
+        } else {
+          pendingDeleteProfileId = name;
+          pendingDeleteIncludeFolder = false;
+          pendingDeleteError = '';
+          pendingDeleteBusy = false;
+        }
+        if (currentState) renderAccountControlPanel(currentState);
+        return;
+      }
+
+      const cancelDeleteBtn = e.target.closest('.chain-delete-cancel-btn');
+      if (cancelDeleteBtn) {
+        if (pendingDeleteBusy) return;
+        resetPendingDeleteAccount();
+        if (currentState) renderAccountControlPanel(currentState);
+        return;
+      }
+
+      const confirmDeleteBtn = e.target.closest('.chain-delete-confirm-btn');
+      if (confirmDeleteBtn) {
+        if (pendingDeleteBusy) return;
+        const name = confirmDeleteBtn.getAttribute('data-confirm-delete-profile');
+        if (!name) return;
+        const includeFolder = Boolean(pendingDeleteIncludeFolder);
+        pendingDeleteBusy = true;
+        pendingDeleteError = '';
+        if (currentState) renderAccountControlPanel(currentState);
+
+        try {
+          const res = await fetch(
+            `/api/profiles/${encodeURIComponent(name)}?deleteFolder=${includeFolder ? 'true' : 'false'}`,
+            {
+              method: 'DELETE',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ deleteFolder: includeFolder }),
+            }
+          );
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            pendingDeleteBusy = false;
+            pendingDeleteError = data.error || `HTTP ${res.status}`;
+            if (currentState) renderAccountControlPanel(currentState);
+            return;
+          }
+
+          const deletedFolder = Boolean(data.deletedFolder);
+          resetPendingDeleteAccount();
+          if (data.state) {
+            renderState(data.state);
+          } else {
+            await loadInitialState();
+          }
+          showToast(
+            deletedFolder
+              ? `Akun ${name} & folder data login dihapus`
+              : `Akun ${name} dihapus dari daftar`
+          );
+        } catch (err) {
+          pendingDeleteBusy = false;
+          pendingDeleteError = err?.message || 'Gagal menghapus akun.';
+          if (currentState) renderAccountControlPanel(currentState);
         }
         return;
       }
@@ -2535,11 +3778,170 @@
       }
     });
 
+    function suggestNextProfileId() {
+      const profiles = currentState?.profiles || [];
+      const existingLower = new Set(profiles.map((p) => String(p.name || '').toLowerCase()));
+      let maxNum = profiles.length >= 5 ? 5 : 0;
+      for (const p of profiles) {
+        const match = /^akun-(\d+)$/i.exec(String(p.name || '').trim());
+        if (match) {
+          const num = Number.parseInt(match[1], 10);
+          if (Number.isFinite(num) && num > maxNum) {
+            maxNum = num;
+          }
+        }
+      }
+      let nextNum = Math.max(1, maxNum + 1);
+      while (existingLower.has(`akun-${nextNum}`)) {
+        nextNum++;
+      }
+      return `akun-${nextNum}`;
+    }
+
+    function setAddAccountError(message) {
+      const errEl = el('add-account-error');
+      if (!errEl) return;
+      if (message) {
+        errEl.textContent = message;
+        errEl.classList.remove('hidden');
+      } else {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+      }
+    }
+
+    function openAddAccountForm() {
+      const form = el('add-account-form');
+      if (!form) return;
+      setAddAccountError('');
+      const idInput = el('new-account-id');
+      const labelInput = el('new-account-label');
+      const proxyInput = el('new-account-proxy');
+      if (idInput) idInput.value = suggestNextProfileId();
+      if (labelInput) labelInput.value = '';
+      if (proxyInput) proxyInput.value = '';
+      form.classList.remove('hidden');
+      if (idInput) {
+        idInput.focus();
+        idInput.select();
+      }
+    }
+
+    function closeAddAccountForm() {
+      const form = el('add-account-form');
+      if (form) form.classList.add('hidden');
+      setAddAccountError('');
+      if (el('new-account-id')) el('new-account-id').value = '';
+      if (el('new-account-label')) el('new-account-label').value = '';
+      if (el('new-account-proxy')) el('new-account-proxy').value = '';
+    }
+
+    async function handleSaveNewAccount() {
+      const id = (el('new-account-id')?.value || '').trim();
+      const note = (el('new-account-label')?.value || '').trim();
+      const proxy = (el('new-account-proxy')?.value || '').trim();
+      const saveBtn = el('btn-save-account');
+      const cancelBtn = el('btn-cancel-add-account');
+
+      setAddAccountError('');
+      if (!id) {
+        setAddAccountError('ID profil wajib diisi.');
+        el('new-account-id')?.focus();
+        return;
+      }
+
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Menyimpan...';
+      }
+      if (cancelBtn) {
+        cancelBtn.disabled = true;
+      }
+
+      try {
+        const payload = {
+          id,
+          label: note || undefined,
+          proxy: proxy || undefined,
+        };
+        const res = await fetch('/api/profiles', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setAddAccountError(data.error || `HTTP ${res.status}`);
+          return;
+        }
+
+        if (data.state) {
+          renderState(data.state);
+        }
+
+        const createdId = data.profile?.name || id.toLowerCase();
+        if (saveBtn) {
+          saveBtn.textContent = 'Membuka Login...';
+        }
+
+        const loginRes = await fetch(`/api/profiles/${encodeURIComponent(createdId)}/open-login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+        const loginData = await loginRes.json().catch(() => ({}));
+        if (!loginRes.ok) {
+          setAddAccountError(loginData.error || `HTTP ${loginRes.status}`);
+          return;
+        }
+
+        closeAddAccountForm();
+        if (loginData.state) {
+          renderState(loginData.state);
+        } else if (!data.state) {
+          await loadInitialState();
+        }
+        showToast(loginData.message || `Akun ${createdId} disimpan & jendela Brave dibuka`);
+      } catch (err) {
+        setAddAccountError(err?.message || 'Gagal menyimpan akun baru.');
+      } finally {
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Simpan & Buka Login';
+        }
+        if (cancelBtn) {
+          cancelBtn.disabled = false;
+        }
+      }
+    }
+
+    el('btn-toggle-add-account').addEventListener('click', () => {
+      const form = el('add-account-form');
+      if (!form || form.classList.contains('hidden')) {
+        openAddAccountForm();
+      } else {
+        closeAddAccountForm();
+      }
+    });
+    el('btn-cancel-add-account').addEventListener('click', closeAddAccountForm);
+    el('btn-save-account').addEventListener('click', handleSaveNewAccount);
+    ['new-account-id', 'new-account-label', 'new-account-proxy'].forEach((inputId) => {
+      el(inputId)?.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          handleSaveNewAccount();
+        }
+      });
+    });
+
     function openAccountsModal() {
       el('accounts-modal')?.classList.remove('hidden');
     }
 
     function closeAccountsModal() {
+      closeAddAccountForm();
+      resetPendingDeleteAccount();
+      if (currentState) renderAccountControlPanel(currentState);
       el('accounts-modal')?.classList.add('hidden');
     }
 
@@ -2548,18 +3950,110 @@
     el('btn-done-accounts-modal').addEventListener('click', closeAccountsModal);
 
     // Groups
+    function getGroupFailureReason(g) {
+      if (!g) return '';
+      if (typeof g.errorSummary === 'string' && g.errorSummary.trim()) {
+        return g.errorSummary.trim();
+      }
+      const restricted = typeof g.restrictedReason === 'string' ? stripAnsiClient(g.restrictedReason).trim() : '';
+      if (restricted) return restricted;
+      const lastErr = typeof g.lastErrorReason === 'string' ? stripAnsiClient(g.lastErrorReason).trim() : '';
+      if (!lastErr) return '';
+      return formatClientError(lastErr)?.summary || lastErr;
+    }
+
+    function isGroupFailedOrRestricted(g) {
+      return Boolean(
+        (typeof g?.restrictedReason === 'string' && g.restrictedReason.trim()) ||
+        (typeof g?.lastErrorReason === 'string' && g.lastErrorReason.trim())
+      );
+    }
+
+    function formatShortGroupFailureReason(reason) {
+      const clean = stripAnsiClient(String(reason || '')).replace(/\s+/g, ' ').trim();
+      if (!clean) return 'Gagal / Dibatasi';
+      const lower = clean.toLowerCase();
+      if (lower.includes('marketplace') || lower.includes('tawarkan kendaraan')) {
+        return 'Format Marketplace';
+      }
+      if (lower.includes('composer') || lower.includes('dibatasi admin')) {
+        return 'Dibatasi admin / tanpa composer';
+      }
+      if (lower.includes('tidak tertutup')) {
+        return 'Dialog gagal ditutup';
+      }
+      if (lower.includes('tidak tersedia') || lower.includes("content isn't available")) {
+        return 'Konten grup tidak tersedia';
+      }
+      if (lower.includes('dijeda') || lower.includes('paused')) {
+        return 'Grup dijeda admin';
+      }
+      return clean.length > 42 ? `${clean.slice(0, 39)}…` : clean;
+    }
+
+    function getGroupPrimaryStatus(g) {
+      if (isGroupFailedOrRestricted(g)) {
+        return 'failed';
+      }
+      if (Array.isArray(g?.joinedProfiles) && g.joinedProfiles.length > 0) {
+        return 'joined';
+      }
+      return 'not_joined';
+    }
+
+    function matchesGroupStatusFilter(g, filter) {
+      if (filter === 'all') {
+        return true;
+      }
+      return getGroupPrimaryStatus(g) === filter;
+    }
+
+    function renderGroupFilterPills() {
+      const bar = el('group-filter-bar');
+      if (!bar) return;
+
+      const allCount = savedGroups.length;
+      const joinedCount = savedGroups.filter((g) => matchesGroupStatusFilter(g, 'joined')).length;
+      const notJoinedCount = savedGroups.filter((g) => matchesGroupStatusFilter(g, 'not_joined')).length;
+      const failedCount = savedGroups.filter((g) => matchesGroupStatusFilter(g, 'failed')).length;
+
+      const labelMap = {
+        all: `Semua (${allCount})`,
+        joined: `Sudah Join (${joinedCount})`,
+        not_joined: `Belum Join (${notJoinedCount})`,
+        failed: `Gagal / Dibatasi (${failedCount})`,
+      };
+
+      bar.querySelectorAll('[data-group-filter]').forEach((btn) => {
+        const key = btn.getAttribute('data-group-filter') || 'all';
+        btn.textContent = labelMap[key] || btn.textContent;
+        btn.classList.toggle('active', activeGroupFilter === key);
+        if (key === 'failed') {
+          btn.classList.toggle('pill-danger', failedCount > 0 || activeGroupFilter === 'failed');
+        }
+      });
+    }
+
     function getFilteredSavedGroups() {
       const query = (el('group-search-input')?.value || '').trim().toLowerCase();
-      if (!query) {
-        return savedGroups;
-      }
-      return savedGroups.filter(
-        (g) =>
+      return savedGroups.filter((g) => {
+        if (!matchesGroupStatusFilter(g, activeGroupFilter)) {
+          return false;
+        }
+        if (!query) {
+          return true;
+        }
+        const failureReason = getGroupFailureReason(g);
+        const shortFailure = failureReason ? formatShortGroupFailureReason(failureReason).toLowerCase() : '';
+        return (
           (g.name || '').toLowerCase().includes(query) ||
           (g.url || '').toLowerCase().includes(query) ||
           (g.restrictedReason || '').toLowerCase().includes(query) ||
-          (g.restrictedReason ? 'tidak bisa post (dibatasi admin)'.includes(query) : false)
-      );
+          (g.lastErrorReason || '').toLowerCase().includes(query) ||
+          shortFailure.includes(query) ||
+          (failureReason ? 'tidak bisa post dibatasi admin gagal'.includes(query) : false)
+        );
+      });
     }
 
     function getSelectedSavedGroups() {
@@ -2578,19 +4072,36 @@
       return urls;
     }
 
+    function closeGroupsMoreMenu() {
+      const menu = el('groups-more-menu');
+      const trigger = el('btn-groups-more-menu');
+      menu?.classList.add('hidden');
+      trigger?.setAttribute('aria-expanded', 'false');
+    }
+
+    function toggleGroupsMoreMenu() {
+      const menu = el('groups-more-menu');
+      const trigger = el('btn-groups-more-menu');
+      if (!menu || !trigger) return;
+      const isHidden = menu.classList.toggle('hidden');
+      trigger.setAttribute('aria-expanded', String(!isHidden));
+    }
+
     function renderSavedGroupsList() {
       const container = el('saved-groups-list');
       if (!container) return;
 
+      renderGroupFilterPills();
+
       if (savedGroups.length === 0) {
-        container.innerHTML = '<div class="empty-state">Belum ada grup tersimpan. Klik + Import Massal atau + Tambah.</div>';
+        container.innerHTML = '<div class="empty-state">Belum ada grup tersimpan. Klik + Tambah atau Import di toolbar atas.</div>';
         updateSubmitButtonLabel();
         return;
       }
 
       const filteredGroups = getFilteredSavedGroups();
       if (filteredGroups.length === 0) {
-        container.innerHTML = '<div class="empty-state">Tidak ada grup yang cocok dengan pencarian.</div>';
+        container.innerHTML = '<div class="empty-state">Tidak ada grup pada filter / pencarian ini.</div>';
         updateSubmitButtonLabel();
         return;
       }
@@ -2601,8 +4112,9 @@
           const joined = Array.isArray(g.joinedProfiles) ? g.joinedProfiles : [];
           const pending = Array.isArray(g.pendingProfiles) ? g.pendingProfiles : [];
           const notJoined = Array.isArray(g.notJoinedProfiles) ? g.notJoinedProfiles : [];
-          const restrictedReason =
-            typeof g.restrictedReason === 'string' ? g.restrictedReason.trim() : '';
+          const failureReason = getGroupFailureReason(g);
+          const isRestricted = Boolean(typeof g.restrictedReason === 'string' && g.restrictedReason.trim());
+
           const noteParts = [];
           const tooltipParts = [];
           if (joined.length > 0) {
@@ -2620,31 +4132,57 @@
             noteParts.push(txt);
             tooltipParts.push(txt);
           }
-          if (restrictedReason) {
-            noteParts.push('Tidak bisa post (dibatasi admin)');
-            tooltipParts.push(`Tidak bisa post (dibatasi admin): ${restrictedReason}`);
+          if (failureReason) {
+            const labelPrefix = isRestricted ? 'Dibatasi admin' : 'Gagal posting';
+            const failedTime = g.lastFailedAt ? ` (${formatScheduleShort(g.lastFailedAt)})` : '';
+            tooltipParts.push(`${labelPrefix}${failedTime}: ${failureReason}`);
           }
+
+          const statusPills = [];
+          if (joined.length > 0) {
+            statusPills.push(`<span class="group-status-pill badge-success">Sudah Join (${joined.length})</span>`);
+          }
+          if (pending.length > 0) {
+            statusPills.push(`<span class="group-status-pill badge-not-joined">Menunggu ACC (${pending.length})</span>`);
+          } else if (notJoined.length > 0) {
+            statusPills.push(`<span class="group-status-pill badge-not-joined">Belum Join (${notJoined.length})</span>`);
+          }
+          if (failureReason) {
+            statusPills.push(
+              `<span class="group-error-badge" title="${escapeHtml(tooltipParts.join(' · '))}">${escapeHtml(formatShortGroupFailureReason(failureReason))}</span>`
+            );
+          }
+
           const membershipHtml =
             noteParts.length > 0
               ? `<span class="group-membership" title="${escapeHtml(tooltipParts.join(' · '))}">${escapeHtml(noteParts.join(' · '))}</span>`
-              : '';
+              : `<span class="group-membership mono">${escapeHtml(cleanGroupUrl(g.url))}</span>`;
+
           const resetBtnHtml =
-            joined.length > 0 || pending.length > 0 || notJoined.length > 0 || Boolean(restrictedReason)
+            joined.length > 0 || pending.length > 0 || notJoined.length > 0 || Boolean(failureReason)
               ? `<button type="button" data-reset-group-id="${escapeHtml(g.id)}" class="group-reset-btn reset-group-membership-btn">Reset join</button>`
               : '';
 
           return `
-            <div class="group-row" title="${escapeHtml(cleanGroupUrl(g.url))}">
+            <div class="group-row${checked ? ' selected' : ''}" title="${escapeHtml(cleanGroupUrl(g.url))}">
               <label class="group-label">
                 <input
                   type="checkbox"
-                  class="saved-group-checkbox"
+                  class="saved-group-checkbox sr-only"
                   value="${escapeHtml(g.url)}"
                   ${checked ? 'checked' : ''}
                 />
-                <span class="group-text">
-                  <span class="group-name">${escapeHtml(g.name)}</span>
-                  ${membershipHtml}
+                <span class="group-check-box" aria-hidden="true">
+                  <svg viewBox="0 0 16 16"><polyline points="3.5 8.5 6.5 11.5 12.5 4.5"></polyline></svg>
+                </span>
+                <span class="group-content">
+                  <span class="group-title-line">
+                    <span class="group-name">${formatGroupNameHtml(g.name)}</span>
+                    ${statusPills.join('')}
+                  </span>
+                  <span class="group-meta-line">
+                    ${membershipHtml}
+                  </span>
                 </span>
               </label>
               <div class="group-row-actions">
@@ -2668,10 +4206,13 @@
     el('saved-groups-list').addEventListener('change', (e) => {
       const cb = e.target.closest('.saved-group-checkbox');
       if (!cb) return;
+      const row = cb.closest('.group-row');
       if (cb.checked) {
         selectedSavedGroupUrls.add(cb.value);
+        row?.classList.add('selected');
       } else {
         selectedSavedGroupUrls.delete(cb.value);
+        row?.classList.remove('selected');
       }
       updateSubmitButtonLabel();
     });
@@ -2745,17 +4286,23 @@
     function updateGroupQuickActionButtons() {
       const selectAllBtn = el('btn-select-all-groups');
       const resetBtn = el('btn-reset-groups');
+      const moreMenuBtn = el('btn-groups-more-menu');
+      const deleteFailedBtn = el('btn-delete-failed-groups');
       const deleteSelectedBtn = el('btn-delete-selected-groups');
       const deleteAllBtn = el('btn-delete-all-groups');
+      const dividerEl = el('groups-more-divider');
       const counterEl = el('groups-selected-counter');
+
       const visibleGroups = getFilteredSavedGroups();
       const selectedCount = getTargetGroupUrls().length;
+      const failedCount = savedGroups.filter(isGroupFailedOrRestricted).length;
       const allVisibleSelected =
         visibleGroups.length > 0 &&
         visibleGroups.every((g) => selectedSavedGroupUrls.has(g.url));
 
       if (counterEl) {
-        counterEl.textContent = `Grup Tujuan (${selectedCount} dipilih)`;
+        counterEl.textContent = `${selectedCount} dipilih`;
+        counterEl.classList.toggle('has-selection', selectedCount > 0);
       }
       if (selectAllBtn) {
         selectAllBtn.disabled = visibleGroups.length === 0 || allVisibleSelected;
@@ -2763,9 +4310,22 @@
       if (resetBtn) {
         resetBtn.disabled = selectedCount === 0;
       }
+      if (moreMenuBtn) {
+        moreMenuBtn.disabled = savedGroups.length === 0;
+      }
+      if (deleteFailedBtn) {
+        deleteFailedBtn.textContent = `Hapus Semua Gagal (${failedCount})`;
+        deleteFailedBtn.classList.toggle('hidden', failedCount === 0);
+        deleteFailedBtn.disabled = failedCount === 0;
+      }
       if (deleteSelectedBtn) {
-        deleteSelectedBtn.classList.toggle('hidden', selectedCount === 0);
+        deleteSelectedBtn.textContent =
+          selectedCount > 0 ? `Hapus Terpilih (${selectedCount})` : 'Hapus Terpilih (0)';
+        deleteSelectedBtn.classList.toggle('hidden', savedGroups.length === 0);
         deleteSelectedBtn.disabled = selectedCount === 0;
+      }
+      if (dividerEl) {
+        dividerEl.classList.toggle('hidden', savedGroups.length === 0);
       }
       if (deleteAllBtn) {
         deleteAllBtn.classList.toggle('hidden', savedGroups.length === 0);
@@ -2798,25 +4358,25 @@
       const fileInputEl = el('job-images-input');
 
       if (hasReels && !hasFb && !hasThreads) {
-        if (mediaLabelEl) mediaLabelEl.textContent = '2. Video Unit (MP4/MOV)';
-        if (dropLabelEl) dropLabelEl.textContent = 'Klik atau seret video MP4 / MOV / WEBM (maks 100 MB)';
-        if (fileInputEl) fileInputEl.setAttribute('accept', '.mp4,.mov,.webm,video/mp4,video/quicktime,video/webm');
+        if (mediaLabelEl) mediaLabelEl.textContent = 'Video Unit (MP4/MOV)';
+        if (dropLabelEl) dropLabelEl.textContent = 'Klik atau seret video MP4 / MOV / WEBM / M4V (maks 100 MB)';
+        if (fileInputEl) fileInputEl.setAttribute('accept', '.mp4,.mov,.webm,.m4v,video/mp4,video/quicktime,video/webm,video/x-m4v');
       } else if (hasThreads || hasReels) {
-        if (mediaLabelEl) mediaLabelEl.textContent = '2. Foto / Video Unit';
+        if (mediaLabelEl) mediaLabelEl.textContent = 'Foto / Video Unit';
         if (dropLabelEl) dropLabelEl.textContent = 'Klik, seret foto/video (.mp4/.mov), atau tekan Ctrl+V';
         if (fileInputEl) {
           fileInputEl.setAttribute(
             'accept',
-            '.jpg,.jpeg,.png,.webp,.mp4,.mov,.webm,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm'
+            '.jpg,.jpeg,.png,.webp,.jfif,.mp4,.mov,.webm,.m4v,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,video/x-m4v'
           );
         }
       } else {
-        if (mediaLabelEl) mediaLabelEl.textContent = '2. Foto / Video Unit';
+        if (mediaLabelEl) mediaLabelEl.textContent = 'Foto / Video Unit';
         if (dropLabelEl) dropLabelEl.textContent = 'Klik, seret foto/video ke sini, atau tekan Ctrl+V';
         if (fileInputEl) {
           fileInputEl.setAttribute(
             'accept',
-            '.jpg,.jpeg,.png,.webp,.mp4,.mov,.webm,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm'
+            '.jpg,.jpeg,.png,.webp,.jfif,.mp4,.mov,.webm,.m4v,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,video/x-m4v'
           );
         }
       }
@@ -2839,19 +4399,20 @@
       const hasReels = selectedPlatforms.includes('instagram_reels');
 
       if (hasFb) {
-        if (autoJoin) {
-          total += selectedProfiles.length * targetGroupUrls.length;
-        } else {
-          const groupByUrl = new Map(savedGroups.map((g) => [g.url, g]));
-          for (const profileName of selectedProfiles) {
-            for (const groupUrl of targetGroupUrls) {
-              const g = groupByUrl.get(groupUrl);
+        const groupByUrl = new Map(savedGroups.map((g) => [g.url, g]));
+        for (const profileName of selectedProfiles) {
+          for (const groupUrl of targetGroupUrls) {
+            const g = groupByUrl.get(groupUrl);
+            const restricted = Boolean(g?.restrictedReason && String(g.restrictedReason).trim());
+            if (restricted) continue;
+            if (!autoJoin) {
               const notJoined = Array.isArray(g?.notJoinedProfiles) ? g.notJoinedProfiles : [];
               const pending = Array.isArray(g?.pendingProfiles) ? g.pendingProfiles : [];
-              if (!notJoined.includes(profileName) && !pending.includes(profileName)) {
-                total++;
+              if (notJoined.includes(profileName) || pending.includes(profileName)) {
+                continue;
               }
             }
+            total++;
           }
         }
       }
@@ -3289,7 +4850,7 @@
       container.innerHTML = items
         .map((item) => {
           const activeCls = activeAiCaptionKey === item.key ? 'active' : '';
-          return `<button type="button" data-ai-caption-key="${escapeHtml(item.key)}" class="pill-btn ai-caption-switch-btn ${activeCls}">${escapeHtml(item.label)}</button>`;
+          return `<button type="button" data-ai-caption-key="${escapeHtml(item.key)}" class="ai-switch-btn ai-caption-switch-btn ${activeCls}">${escapeHtml(item.label)}</button>`;
         })
         .join('');
 
@@ -3427,20 +4988,75 @@
       return found ? found.name : cleanGroupUrl(url);
     }
 
+    function resolveClientDisplayStatus(job) {
+      if (job.displayStatus) {
+        return job.displayStatus;
+      }
+      if (job.uiStatus !== 'SKIPPED') {
+        return job.uiStatus || 'QUEUED';
+      }
+      const combined = `${job.skipReason || ''} ${job.errorMessage || ''}`;
+      if (/belum\s+(?:bergabung|join)|pertanyaan\s+masuk|permintaan\s+gabung|menunggu\s+acc|not[\s_-]?joined|pending[\s_-]?approval/i.test(combined)) {
+        return 'NOT_JOINED';
+      }
+      return 'SKIPPED';
+    }
+
     function mapJobStatusView(job) {
-      switch (job.uiStatus) {
+      const displayStatus = resolveClientDisplayStatus(job);
+      switch (displayStatus) {
         case 'IN_PROGRESS':
-          return { text: 'Berjalan', dot: 'dot-ok', filterGroup: 'PENDING' };
+          return { text: 'BERJALAN', dot: 'dot-orange', rowCls: 'row-running', badgeCls: 'badge-running', filterGroup: 'PENDING', noteCls: '' };
         case 'SUCCESS':
-          return { text: 'Selesai', dot: 'dot-ok', filterGroup: 'SUCCESS' };
+          return { text: 'BERHASIL', dot: 'dot-ok', rowCls: 'row-success', badgeCls: 'badge-success', filterGroup: 'SUCCESS', noteCls: '' };
         case 'FAILED':
-          return { text: 'Gagal', dot: 'dot-err', filterGroup: 'FAILED' };
+          return { text: 'GAGAL', dot: 'dot-err', rowCls: 'row-failed', badgeCls: 'badge-failed', filterGroup: 'FAILED', noteCls: 'note-failed' };
+        case 'NOT_JOINED':
+          return { text: 'BELUM JOIN', dot: 'dot-violet', rowCls: 'row-not-joined', badgeCls: 'badge-not-joined', filterGroup: 'NOT_JOINED', noteCls: 'note-not-joined' };
         case 'SKIPPED':
-          return { text: 'Dilewati', dot: 'dot-warn', filterGroup: 'FAILED' };
+          return { text: 'DILEWATI', dot: 'dot-warn', rowCls: 'row-skipped', badgeCls: 'badge-skipped', filterGroup: 'SKIPPED', noteCls: 'note-skipped' };
         case 'QUEUED':
         default:
-          return { text: 'Menunggu', dot: 'dot-idle', filterGroup: 'PENDING' };
+          return { text: 'MENUNGGU', dot: 'dot-idle', rowCls: 'row-queued', badgeCls: 'badge-queued', filterGroup: 'PENDING', noteCls: '' };
       }
+    }
+
+    function renderQueueFilterCounts(jobs) {
+      const bar = el('queue-filter-group');
+      if (!bar) return;
+
+      const counts = {
+        ALL: jobs.length,
+        PENDING: 0,
+        SUCCESS: 0,
+        FAILED: 0,
+        SKIPPED: 0,
+        NOT_JOINED: 0,
+      };
+
+      for (const job of jobs) {
+        const mapped = mapJobStatusView(job);
+        if (counts[mapped.filterGroup] !== undefined) {
+          counts[mapped.filterGroup]++;
+        }
+      }
+
+      const labels = {
+        ALL: `Semua (${counts.ALL})`,
+        PENDING: `Menunggu (${counts.PENDING})`,
+        SUCCESS: `Berhasil (${counts.SUCCESS})`,
+        FAILED: `Gagal (${counts.FAILED})`,
+        SKIPPED: `Dilewati (${counts.SKIPPED})`,
+        NOT_JOINED: `Belum Join (${counts.NOT_JOINED})`,
+      };
+
+      bar.querySelectorAll('.filter-btn').forEach((btn) => {
+        const key = btn.getAttribute('data-filter') || 'ALL';
+        if (labels[key]) {
+          btn.textContent = labels[key];
+        }
+        btn.classList.toggle('active', activeQueueFilter === key);
+      });
     }
 
     function renderJobs(state) {
@@ -3448,6 +5064,8 @@
       if (!container) return;
 
       const jobs = state.jobs || [];
+      renderQueueFilterCounts(jobs);
+
       const profilesByName = new Map((state.profiles || []).map((p) => [p.name, p]));
       const filtered = jobs.filter((job) => {
         if (activeQueueFilter === 'ALL') return true;
@@ -3470,22 +5088,45 @@
 
           const actions = [];
           if (job.beforeScreenshot) {
-            actions.push(`<button type="button" data-shot="${escapeHtml(job.beforeScreenshot)}" data-title="Before — ${escapeHtml(job.profileName)}" class="btn-link-sm shot-btn">Before</button>`);
+            actions.push(`<button type="button" data-shot="${escapeHtml(job.beforeScreenshot)}" data-title="Before — ${escapeHtml(job.profileName)}" class="btn-row-action shot-btn">Before</button>`);
           }
           if (job.afterScreenshot) {
-            actions.push(`<button type="button" data-shot="${escapeHtml(job.afterScreenshot)}" data-title="After — ${escapeHtml(job.profileName)}" class="btn-link-sm shot-btn">After</button>`);
+            actions.push(`<button type="button" data-shot="${escapeHtml(job.afterScreenshot)}" data-title="After — ${escapeHtml(job.profileName)}" class="btn-row-action shot-btn">After</button>`);
           }
           if (job.errorScreenshot) {
-            actions.push(`<button type="button" data-shot="${escapeHtml(job.errorScreenshot)}" data-title="Error — ${escapeHtml(job.profileName)}" class="btn-link-sm shot-btn">Error</button>`);
+            actions.push(`<button type="button" data-shot="${escapeHtml(job.errorScreenshot)}" data-title="Error — ${escapeHtml(job.profileName)}" class="btn-row-action shot-btn">Error</button>`);
           }
           if (job.uiStatus !== 'QUEUED' && job.uiStatus !== 'IN_PROGRESS') {
-            actions.push(`<button type="button" data-job-id="${escapeHtml(job.id)}" class="btn-link-sm reset-job-btn">Ulang</button>`);
+            actions.push(`<button type="button" data-job-id="${escapeHtml(job.id)}" class="btn-row-action reset-job-btn">Ulang</button>`);
           }
           if (job.uiStatus !== 'IN_PROGRESS') {
-            actions.push(`<button type="button" data-job-id="${escapeHtml(job.id)}" class="btn-link-sm delete-job-btn">Hapus</button>`);
+            actions.push(`<button type="button" data-job-id="${escapeHtml(job.id)}" class="btn-row-action delete-job-btn">Hapus</button>`);
           }
 
-          const note = job.errorMessage || job.skipReason || '';
+          const rawNote = job.errorMessage || job.skipReason || '';
+          const clientFormatted = rawNote ? formatClientError(rawNote) : null;
+          const summaryText = job.errorSummary ? stripAnsiClient(job.errorSummary) : (clientFormatted?.summary || '');
+          const detailText = job.errorDetail ? stripAnsiClient(job.errorDetail) : (clientFormatted?.detail || null);
+
+          let noteHtml = '';
+          if (summaryText) {
+            const isOpen = expandedErrorJobIds.has(job.id);
+            const detailsBlock = detailText
+              ? `
+                <details class="job-error-details" data-error-job-id="${escapeHtml(job.id)}"${isOpen ? ' open' : ''}>
+                  <summary>Lihat Detail Log Teknis</summary>
+                  <pre class="job-error-raw">${escapeHtml(detailText)}</pre>
+                </details>
+              `
+              : '';
+            noteHtml = `
+              <div class="job-note-box ${st.noteCls}">
+                <div class="job-note-summary">${escapeHtml(summaryText)}</div>
+                ${detailsBlock}
+              </div>
+            `;
+          }
+
           const platformLabel = PLATFORM_LABELS[job.platform || 'facebook_group'] || 'Grup FB';
           const scheduleHtml =
             job.scheduledAt && job.uiStatus === 'QUEUED'
@@ -3495,35 +5136,48 @@
           const profileTooltip = matchedProfile ? buildProfileTooltip(matchedProfile) : '';
 
           const targetHtml = job.groupUrl
-            ? `<a href="${escapeHtml(job.groupUrl)}" target="_blank" rel="noopener noreferrer" class="job-target-name">${escapeHtml(getGroupDisplayName(job.groupUrl))}</a>`
+            ? `<a href="${escapeHtml(job.groupUrl)}" target="_blank" rel="noopener noreferrer" class="job-target-name">${formatGroupNameHtml(getGroupDisplayName(job.groupUrl))}</a>`
             : `<span class="job-target-name">${escapeHtml(platformLabel)}</span>`;
 
           return `
-            <div class="job-row">
-              <div class="job-row-top">
+            <div class="job-row ${st.rowCls}">
+              <div class="job-col-time"><span class="job-order mono">${escapeHtml(orderOrTime)}</span></div>
+              <div class="job-col-status">
+                <span class="status-badge ${st.badgeCls}">${escapeHtml(st.text)}</span>
+              </div>
+              <div class="job-col-main">
                 <div class="job-meta-left">
-                  <span class="job-order tabular">${escapeHtml(orderOrTime)}</span>
                   ${targetHtml}
                   ${job.groupUrl ? `<span class="muted" style="font-size: 12.5px;">· ${escapeHtml(platformLabel)}</span>` : ''}
                   <span class="job-account"${profileTooltip ? ` title="${escapeHtml(profileTooltip)}"` : ''}>· ${escapeHtml(job.profileName)}</span>
-                  ${scheduleHtml ? `<span>·</span>${scheduleHtml}` : ''}
-                  <span class="job-status">
-                    <span>·</span>
-                    <span class="dot ${st.dot}"></span>
-                    <span>${escapeHtml(st.text)}</span>
-                  </span>
+                  ${scheduleHtml ? `<span class="muted">·</span>${scheduleHtml}` : ''}
                 </div>
-                <div class="job-actions">${actions.join('')}</div>
+                <div class="job-caption">${escapeHtml(job.caption)}</div>
+                ${noteHtml}
               </div>
-
-              <div class="job-caption">${escapeHtml(job.caption)}</div>
-
-              ${note ? `<div class="job-error">${escapeHtml(note)}</div>` : ''}
+              <div class="job-actions">${actions.join('')}</div>
             </div>
           `;
         })
         .join('');
     }
+
+    // Preserve <details> expanded state across SSE re-renders
+    el('jobs-list').addEventListener(
+      'toggle',
+      (e) => {
+        const detailsEl = e.target;
+        if (!detailsEl || !detailsEl.classList?.contains('job-error-details')) return;
+        const jobId = detailsEl.getAttribute('data-error-job-id');
+        if (!jobId) return;
+        if (detailsEl.open) {
+          expandedErrorJobIds.add(jobId);
+        } else {
+          expandedErrorJobIds.delete(jobId);
+        }
+      },
+      true
+    );
 
     // Event delegation for queue list
     el('jobs-list').addEventListener('click', async (e) => {
@@ -3584,10 +5238,10 @@
     function syncFormOptions(state) {
       const profiles = state.profiles || [];
       const pacing = state.pacing || {};
-      const sig = `${state.activeProfile || ''}|${pacing.relayEnabled ?? ''}:${pacing.shiftMaxMinutes || ''}:${pacing.shiftMaxPosts || ''}:${pacing.dailyLimitPerAccount || ''}:${pacing.minDelaySeconds ?? ''}:${pacing.maxDelaySeconds ?? ''}:${pacing.batchSize || ''}:${pacing.batchCooldownMinutes ?? ''}|` + profiles
+      const sig = `${state.activeProfile || ''}|${pacing.relayEnabled ?? ''}:${pacing.shiftMaxMinutes || ''}:${pacing.shiftMaxPosts || ''}:${pacing.dailyLimitPerAccount || ''}:${pacing.minDelaySeconds ?? ''}:${pacing.maxDelaySeconds ?? ''}:${pacing.batchSize || ''}:${pacing.batchCooldownMinutes ?? ''}:${pacing.nonRelayBatchCooldownMinutes ?? ''}|` + profiles
         .map(
           (p) =>
-            `${p.name}:${p.status}:${p.accountStatus || ''}:${p.accountStatusReason || ''}:${p.cooldownUntil || ''}:${p.shiftStartedAt || ''}:${p.shiftPostCount || 0}:${p.hasProfileDir}:${p.postsToday}:${p.maxPostsPerDay}:${p.fbName || ''}:${p.fbUsername || ''}:${p.fbProfileUrl || ''}:${p.fbEmail || ''}`
+            `${p.name}:${p.label || ''}:${p.email || ''}:${p.proxyServer || ''}:${p.status}:${p.accountStatus || ''}:${p.accountStatusReason || ''}:${p.cooldownUntil || ''}:${p.shiftStartedAt || ''}:${p.shiftPostCount || 0}:${p.hasProfileDir}:${p.postsToday}:${p.maxPostsPerDay}:${p.fbName || ''}:${p.fbUsername || ''}:${p.fbProfileUrl || ''}:${p.fbEmail || ''}`
         )
         .join('|');
 
@@ -3606,7 +5260,7 @@
       syncFormOptions(state);
       renderJobs(state);
 
-      const syncKey = `${state.summary?.success || 0}:${state.summary?.skipped || 0}:${state.isRunning ? 1 : 0}`;
+      const syncKey = `${state.summary?.success || 0}:${state.summary?.skipped || 0}:${state.summary?.failed || 0}:${state.isRunning ? 1 : 0}`;
       if (lastMembershipSyncKey && lastMembershipSyncKey !== syncKey) {
         loadSavedGroups();
       }
@@ -3713,6 +5367,7 @@
       'cfg-min-delay',
       'cfg-max-delay',
       'cfg-batch-cooldown',
+      'cfg-non-relay-batch-cooldown',
       'cfg-batch-size',
       'cfg-daily-limit',
     ].forEach((id) => {
@@ -3729,6 +5384,7 @@
       const minDelaySeconds = Number.parseInt(el('cfg-min-delay')?.value ?? '', 10);
       const maxDelaySeconds = Number.parseInt(el('cfg-max-delay')?.value ?? '', 10);
       const batchCooldownMinutes = Number.parseInt(el('cfg-batch-cooldown')?.value || '', 10);
+      const nonRelayBatchCooldownMinutes = Number.parseInt(el('cfg-non-relay-batch-cooldown')?.value ?? '', 10);
       const batchSize = Number.parseInt(el('cfg-batch-size')?.value || '', 10);
       const dailyLimitPerAccount = Number.parseInt(el('cfg-daily-limit')?.value || '', 10);
 
@@ -3743,6 +5399,7 @@
           minDelaySeconds,
           maxDelaySeconds,
           batchCooldownMinutes,
+          nonRelayBatchCooldownMinutes,
           batchSize,
           dailyLimitPerAccount,
         });
@@ -3756,6 +5413,13 @@
         btn.disabled = false;
         btn.textContent = origText;
       }
+    });
+
+    el('group-filter-bar')?.addEventListener('click', (e) => {
+      const pill = e.target.closest('[data-group-filter]');
+      if (!pill) return;
+      activeGroupFilter = pill.getAttribute('data-group-filter') || 'all';
+      renderSavedGroupsList();
     });
 
     el('group-search-input').addEventListener('input', () => {
@@ -3777,10 +5441,68 @@
       renderSavedGroupsList();
     });
 
+    el('btn-groups-more-menu')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleGroupsMoreMenu();
+    });
+
+    document.addEventListener('click', (e) => {
+      const dropdown = el('groups-more-dropdown');
+      if (dropdown && !dropdown.contains(e.target)) {
+        closeGroupsMoreMenu();
+      }
+    });
+
+    function applyBulkDeletedGroupsResponse(data) {
+      if (Array.isArray(data?.groups)) {
+        savedGroups = data.groups;
+        const validUrls = new Set(savedGroups.map((item) => item.url));
+        for (const url of Array.from(selectedSavedGroupUrls)) {
+          if (!validUrls.has(url)) {
+            selectedSavedGroupUrls.delete(url);
+          }
+        }
+        if (
+          activeGroupFilter === 'failed' &&
+          !savedGroups.some(isGroupFailedOrRestricted)
+        ) {
+          activeGroupFilter = 'all';
+        }
+        renderSavedGroupsList();
+        return true;
+      }
+      return false;
+    }
+
+    el('btn-delete-failed-groups')?.addEventListener('click', async () => {
+      closeGroupsMoreMenu();
+      const failedCount = savedGroups.filter(isGroupFailedOrRestricted).length;
+      if (failedCount === 0) return;
+      if (!window.confirm(`Hapus semua ${failedCount} grup yang gagal / dibatasi admin?`)) {
+        return;
+      }
+      const btn = el('btn-delete-failed-groups');
+      btn.disabled = true;
+      try {
+        const data = await postJson('/api/groups/bulk-delete', {
+          onlyFailedOrRestricted: true,
+        });
+        if (!applyBulkDeletedGroupsResponse(data)) {
+          await loadSavedGroups();
+        }
+        showToast(`${data.deletedCount ?? failedCount} grup gagal/dibatasi dihapus`);
+      } catch (err) {
+        showToast(err.message || 'Gagal menghapus grup bermasalah', 'error');
+      } finally {
+        updateGroupQuickActionButtons();
+      }
+    });
+
     el('btn-delete-selected-groups').addEventListener('click', async () => {
+      closeGroupsMoreMenu();
       const selected = getSelectedSavedGroups();
       if (selected.length === 0) return;
-      if (!window.confirm(`Hapus ${selected.length} grup yang dipilih?`)) {
+      if (!window.confirm(`Hapus ${selected.length} grup yang terpilih?`)) {
         return;
       }
       const btn = el('btn-delete-selected-groups');
@@ -3792,7 +5514,9 @@
         for (const g of selected) {
           selectedSavedGroupUrls.delete(g.url);
         }
-        await loadSavedGroups();
+        if (!applyBulkDeletedGroupsResponse(data)) {
+          await loadSavedGroups();
+        }
         showToast(`${data.deletedCount ?? selected.length} grup dihapus`);
       } catch (err) {
         showToast(err.message || 'Gagal menghapus grup terpilih', 'error');
@@ -3802,6 +5526,7 @@
     });
 
     el('btn-delete-all-groups').addEventListener('click', async () => {
+      closeGroupsMoreMenu();
       if (savedGroups.length === 0) return;
       if (!window.confirm('Hapus semua grup dari daftar?')) {
         return;
@@ -3812,7 +5537,10 @@
         const data = await postJson('/api/groups/bulk-delete', { clearAll: true });
         selectedSavedGroupUrls.clear();
         savedGroupsInitialized = true;
-        await loadSavedGroups();
+        activeGroupFilter = 'all';
+        if (!applyBulkDeletedGroupsResponse(data)) {
+          await loadSavedGroups();
+        }
         showToast(`Semua grup dihapus (${data.deletedCount ?? 0} grup)`);
       } catch (err) {
         showToast(err.message || 'Gagal menghapus semua grup', 'error');
@@ -3831,6 +5559,7 @@
     }
 
     function openBulkGroupsModal() {
+      closeGroupsMoreMenu();
       el('bulk-groups-error')?.classList.add('hidden');
       updateBulkGroupsHint();
       el('bulk-groups-modal')?.classList.remove('hidden');
@@ -3891,6 +5620,7 @@
     });
 
     el('btn-toggle-add-group').addEventListener('click', () => {
+      closeGroupsMoreMenu();
       const form = el('add-group-form');
       const isHidden = form.classList.toggle('hidden');
       el('add-group-error').classList.add('hidden');
@@ -4162,8 +5892,23 @@
         });
 
         const res = await fetch('/api/jobs', { method: 'POST', body: formData });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        let data = {};
+        let rawText = '';
+        try {
+          rawText = await res.text();
+          data = rawText ? JSON.parse(rawText) : {};
+        } catch {
+          data = {};
+        }
+        if (!res.ok) {
+          const serverError =
+            typeof data?.error === 'string' && data.error.trim()
+              ? data.error.trim()
+              : rawText && !/^\s*</.test(rawText)
+                ? rawText.trim().slice(0, 240)
+                : '';
+          throw new Error(serverError ? `HTTP ${res.status}: ${serverError}` : `HTTP ${res.status}`);
+        }
 
         const createdCount = Number(data.totalJobsCreated || 0);
         const skippedCount = Array.isArray(data.skippedPairs)
@@ -4175,12 +5920,12 @@
           if (data.state) renderState(data.state);
           const msg =
             skippedCount > 0
-              ? `${createdCount} antrean ditambahkan (${skippedCount} dilewati: belum join)`
+              ? `${createdCount} antrean ditambahkan (${skippedCount} dilewati: belum join / dibatasi admin)`
               : `${createdCount} antrean ditambahkan`;
           showToast(msg);
         } else if (skippedCount > 0) {
           if (data.state) renderState(data.state);
-          showToast(`Semua ${skippedCount} pasangan dilewati (belum join)`, 'warn');
+          showToast(`Semua ${skippedCount} pasangan dilewati (belum join / dibatasi admin)`, 'warn');
         } else {
           resetJobForm();
           if (data.state) renderState(data.state);
@@ -4255,6 +6000,7 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        closeGroupsMoreMenu();
         closeAccountsModal();
         closeVariationsModal();
         closeScreenshotModal();

@@ -2,17 +2,28 @@ import express, { type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
+import type { BrowserContext, Page } from 'playwright';
 import {
   activateAccountProfile,
   closeAllActiveBrowserContexts,
   config,
+  deleteAccountProfile,
   findNextStandbyAccount,
+  getProfilePath,
   loadAccountsState,
+  loadProfilesMetadata,
+  ProfileRegistrationError,
   PROJECT_ROOT,
+  registerAccountProfile,
   resetAccountProfileStatus,
   updateAccountsPacingConfig,
   validateProfileName,
 } from './config';
+import {
+  FACEBOOK_LOGIN_URL,
+  LOGIN_GOTO_OPTIONS,
+  launchProfileLoginBrowser,
+} from './login';
 import {
   addJob,
   addJobs,
@@ -68,7 +79,13 @@ import {
   getAiStatus,
   saveGeminiApiKey,
 } from './ai-service';
-import { uiState, type LogEntry, type UiStateSnapshot } from './ui-state';
+import {
+  formatUiErrorMessage,
+  stripAnsiCodes,
+  uiState,
+  type LogEntry,
+  type UiStateSnapshot,
+} from './ui-state';
 
 const PORT = Number(process.env.UI_PORT) || 3888;
 const PUBLIC_DIR = path.join(PROJECT_ROOT, 'public');
@@ -78,22 +95,65 @@ app.use(express.json());
 
 fs.mkdirSync(config.paths.screenshotsDir, { recursive: true });
 fs.mkdirSync(config.paths.uploadsDir, { recursive: true });
+app.use((req, res, next) => {
+  if (req.path === '/' || req.path === '/index.html') {
+    res.setHeader('Cache-Control', 'no-cache');
+  }
+  next();
+});
 app.use('/screenshots', express.static(config.paths.screenshotsDir));
 app.use(express.static(PUBLIC_DIR));
+
+interface UiSavedGroup extends SavedGroup {
+  errorSummary?: string | null;
+  errorDetail?: string | null;
+}
+
+function sanitizeGroupForUi(group: SavedGroup): UiSavedGroup {
+  const cleanRestricted =
+    typeof group.restrictedReason === 'string'
+      ? stripAnsiCodes(group.restrictedReason).trim()
+      : undefined;
+  const cleanLastError =
+    typeof group.lastErrorReason === 'string'
+      ? stripAnsiCodes(group.lastErrorReason).trim()
+      : undefined;
+  const formatted = formatUiErrorMessage(cleanRestricted || cleanLastError || null);
+
+  return {
+    ...group,
+    ...(cleanRestricted ? { restrictedReason: cleanRestricted } : {}),
+    ...(cleanLastError ? { lastErrorReason: cleanLastError } : {}),
+    errorSummary: formatted?.summary ?? null,
+    errorDetail: formatted?.detail ?? null,
+  };
+}
+
+function sanitizeGroupsForUi(groups: SavedGroup[]): UiSavedGroup[] {
+  return groups.map(sanitizeGroupForUi);
+}
 
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/jpeg',
   'image/jpg',
+  'image/pjpeg',
+  'image/jfif',
   'image/png',
   'image/webp',
 ]);
-const ALLOWED_IMAGE_EXT_REGEX = /\.(jpe?g|png|webp)$/i;
-const ALLOWED_VIDEO_MIME_TYPES = new Set(['video/mp4', 'video/quicktime', 'video/webm']);
-const ALLOWED_VIDEO_EXT_REGEX = /\.(mp4|mov|webm)$/i;
+const ALLOWED_IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|jfif)$/i;
+const ALLOWED_VIDEO_MIME_TYPES = new Set([
+  'video/mp4',
+  'video/quicktime',
+  'video/webm',
+  'video/x-m4v',
+  'video/m4v',
+]);
+const ALLOWED_VIDEO_EXT_REGEX = /\.(mp4|mov|webm|m4v)$/i;
 const MAX_UPLOAD_FILES = 10;
 const MAX_IMAGE_FILE_SIZE_BYTES = 15 * 1024 * 1024;
 const MAX_VIDEO_FILE_SIZE_BYTES = 100 * 1024 * 1024;
-type SupportedVideoExt = '.mp4' | '.mov' | '.webm';
+type SupportedVideoExt = '.mp4' | '.mov' | '.webm' | '.m4v';
 
 function isVideoFile(file: Express.Multer.File): boolean {
   const mime = (file.mimetype || '').toLowerCase();
@@ -116,7 +176,7 @@ const uploadMediaMiddleware = multer({
       cb(null, true);
       return;
     }
-    cb(new Error('Format media harus gambar (.jpg/.jpeg/.png/.webp) atau video (.mp4/.mov/.webm).'));
+    cb(new Error('Format media harus gambar (.jpg/.jpeg/.png/.webp/.jfif) atau video (.mp4/.mov/.webm/.m4v).'));
   },
 }).fields([
   { name: 'images', maxCount: MAX_UPLOAD_FILES },
@@ -161,7 +221,7 @@ function extractUploadedMediaFiles(req: Request): Express.Multer.File[] {
 
 function resolveImageExtension(file: Express.Multer.File): SupportedImageExt {
   const mime = file.mimetype.toLowerCase();
-  if (mime === 'image/jpeg' || mime === 'image/jpg') {
+  if (mime === 'image/jpeg' || mime === 'image/jpg' || mime === 'image/pjpeg' || mime === 'image/jfif') {
     return '.jpg';
   }
   if (mime === 'image/png') {
@@ -173,7 +233,7 @@ function resolveImageExtension(file: Express.Multer.File): SupportedImageExt {
   const extMatch = ALLOWED_IMAGE_EXT_REGEX.exec(file.originalname || '');
   if (extMatch) {
     const normalized = extMatch[0].toLowerCase();
-    return (normalized === '.jpeg' ? '.jpg' : normalized) as SupportedImageExt;
+    return (normalized === '.jpeg' || normalized === '.jfif' ? '.jpg' : normalized) as SupportedImageExt;
   }
   return '.jpg';
 }
@@ -189,6 +249,9 @@ function resolveVideoExtension(file: Express.Multer.File): SupportedVideoExt {
   }
   if (mime === 'video/webm') {
     return '.webm';
+  }
+  if (mime === 'video/x-m4v' || mime === 'video/m4v') {
+    return '.m4v';
   }
   return '.mp4';
 }
@@ -323,6 +386,7 @@ function getSingleParam(value: string | string[] | undefined): string {
 
 let activeAbortController: AbortController | null = null;
 let stopRequested = false;
+const openLoginSessions = new Map<string, { context: BrowserContext; page: Page }>();
 
 function writeSseEvent(res: Response, eventName: string, data: unknown): void {
   res.write(`event: ${eventName}\n`);
@@ -396,7 +460,7 @@ function startQueue(triggerSource: 'ui' | 'scheduler' = 'ui'): { started: boolea
     isStopRequested: () => stopRequested,
   })
     .catch((error) => {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = stripAnsiCodes(error instanceof Error ? error.message : String(error));
       uiState.addLog('ERROR', 'server', `Error tak terduga saat menjalankan antrean: ${msg}`);
       uiState.setLastError({ message: msg, reason: 'error' });
       uiState.setPhase('ERROR');
@@ -540,6 +604,7 @@ app.post('/api/accounts/config', (req: Request, res: Response) => {
       maxDelaySeconds,
       batchSize: parseOptNum(body.batchSize),
       batchCooldownMinutes: parseOptNum(body.batchCooldownMinutes),
+      nonRelayBatchCooldownMinutes: parseOptNum(body.nonRelayBatchCooldownMinutes),
       relayEnabled: parseOptBool(body.relayEnabled),
       shiftMaxMinutes: parseOptNum(body.shiftMaxMinutes),
       shiftMaxPosts: parseOptNum(body.shiftMaxPosts),
@@ -549,7 +614,7 @@ app.post('/api/accounts/config', (req: Request, res: Response) => {
     uiState.addLog(
       'INFO',
       'config',
-      `Setelan diperbarui: estafet=${updated.relayEnabled ? 'ON' : 'OFF'}, shift=${updated.shiftMaxMinutes}m/${updated.shiftMaxPosts} grup, istirahat=${updated.batchCooldownMinutes}m, jeda ${updated.minDelaySeconds}-${updated.maxDelaySeconds}s, limit ${updated.dailyLimitPerAccount}/hari.`
+      `Setelan diperbarui: estafet=${updated.relayEnabled ? 'ON' : 'OFF'}, shift=${updated.shiftMaxMinutes}m/${updated.shiftMaxPosts} grup, istirahat=${updated.batchCooldownMinutes}m, kloter non-estafet=${updated.batchSize} grup/${updated.nonRelayBatchCooldownMinutes}m, jeda ${updated.minDelaySeconds}-${updated.maxDelaySeconds}s, limit ${updated.dailyLimitPerAccount}/hari.`
     );
     res.json({
       ok: true,
@@ -617,6 +682,300 @@ app.post('/api/accounts/:profile/reset', (req: Request, res: Response) => {
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     res.status(400).json({ error: msg });
+  }
+});
+
+app.get('/api/profiles', (_req: Request, res: Response) => {
+  try {
+    const snapshot = uiState.getSnapshot(false);
+    res.json({
+      ok: true,
+      activeProfile: snapshot.activeProfile,
+      profiles: snapshot.profiles,
+    });
+  } catch (error) {
+    const rawMsg =
+      error instanceof Error && error.message.trim()
+        ? error.message.trim()
+        : 'Gagal memuat daftar profil.';
+    res.status(500).json({ ok: false, error: stripAnsiCodes(rawMsg) });
+  }
+});
+
+app.post('/api/profiles', (req: Request, res: Response) => {
+  try {
+    const created = registerAccountProfile({
+      id: typeof req.body?.id === 'string' ? req.body.id : '',
+      email: typeof req.body?.email === 'string' ? req.body.email : undefined,
+      label: typeof req.body?.label === 'string' ? req.body.label : undefined,
+      proxy: req.body?.proxy,
+    });
+
+    const state = uiState.refreshFromDisk();
+    const profile = state.profiles.find((p) => p.name === created.name) ?? null;
+
+    uiState.addLog(
+      'INFO',
+      'accounts',
+      `Akun baru "${created.name}" ditambahkan ke daftar cadangan.`
+    );
+
+    res.status(201).json({
+      ok: true,
+      profile,
+      profiles: state.profiles,
+      state,
+    });
+  } catch (error) {
+    if (error instanceof ProfileRegistrationError) {
+      res.status(error.statusCode).json({
+        ok: false,
+        error: stripAnsiCodes(error.message),
+      });
+      return;
+    }
+    const rawMsg =
+      error instanceof Error && error.message.trim()
+        ? error.message.trim()
+        : 'Gagal menyimpan akun baru.';
+    res.status(500).json({
+      ok: false,
+      error: stripAnsiCodes(rawMsg),
+    });
+  }
+});
+
+app.post('/api/profiles/:id/open-login', async (req: Request, res: Response) => {
+  const profileParam = getSingleParam(req.params.id);
+  if (!profileParam) {
+    res.status(400).json({ ok: false, error: 'ID profil tidak valid.' });
+    return;
+  }
+
+  let validName: string;
+  try {
+    validName = validateProfileName(profileParam);
+  } catch (error) {
+    const msg = error instanceof Error && error.message.trim() ? error.message.trim() : 'ID profil tidak valid.';
+    res.status(400).json({ ok: false, error: stripAnsiCodes(msg) });
+    return;
+  }
+
+  try {
+    const existingProfiles = loadProfilesMetadata();
+    const matchedProfile = existingProfiles.find((p) => p.name === validName);
+    if (!matchedProfile) {
+      res.status(404).json({ ok: false, error: `Profil "${validName}" tidak ditemukan.` });
+      return;
+    }
+
+    const currentSnapshot = uiState.getSnapshot(false);
+    if (currentSnapshot.activeJob?.profileName === validName) {
+      res.status(409).json({
+        ok: false,
+        error: `Profil "${validName}" sedang dipakai worker. Tunggu selesai atau hentikan antrean terlebih dahulu.`,
+      });
+      return;
+    }
+
+    const existingSession = openLoginSessions.get(validName);
+    if (existingSession) {
+      if (!existingSession.page.isClosed()) {
+        await existingSession.page.bringToFront().catch(() => {});
+        res.json({
+          ok: true,
+          profileId: validName,
+          alreadyOpen: true,
+          message: `Jendela Brave untuk ${validName} sudah terbuka.`,
+          state: uiState.getSnapshot(false),
+        });
+        return;
+      }
+      openLoginSessions.delete(validName);
+    }
+
+    const { context, page } = await launchProfileLoginBrowser(validName);
+    openLoginSessions.set(validName, { context, page });
+
+    context.once('close', () => {
+      openLoginSessions.delete(validName);
+      uiState.addLog('INFO', 'accounts', `Jendela login Brave untuk "${validName}" ditutup.`);
+      uiState.refreshFromDisk();
+    });
+
+    try {
+      await page.goto(FACEBOOK_LOGIN_URL, LOGIN_GOTO_OPTIONS);
+    } catch (navError) {
+      const navMsg = stripAnsiCodes(navError instanceof Error ? navError.message : String(navError));
+      uiState.addLog(
+        'WARN',
+        'accounts',
+        `Peringatan saat memuat Facebook untuk "${validName}": ${navMsg}`
+      );
+    }
+
+    await page.bringToFront().catch(() => {});
+
+    const state = uiState.refreshFromDisk();
+    uiState.addLog(
+      'INFO',
+      'accounts',
+      `Membuka jendela login Brave untuk profil "${validName}"...`
+    );
+
+    res.json({
+      ok: true,
+      profileId: validName,
+      url: FACEBOOK_LOGIN_URL,
+      message: `Jendela Brave dibuka untuk ${validName}`,
+      state,
+    });
+  } catch (error) {
+    const rawMsg =
+      error instanceof Error && error.message.trim()
+        ? error.message.trim()
+        : 'Gagal membuka jendela login Brave.';
+    res.status(500).json({
+      ok: false,
+      error: stripAnsiCodes(rawMsg),
+    });
+  }
+});
+
+function parseBooleanFlag(value: unknown): boolean {
+  if (typeof value === 'boolean') {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    return normalized === 'true' || normalized === '1';
+  }
+  return false;
+}
+
+app.delete('/api/profiles/:id', async (req: Request, res: Response) => {
+  try {
+    const profileParam = getSingleParam(req.params.id);
+    if (!profileParam) {
+      res.status(400).json({ ok: false, error: 'ID profil tidak valid.' });
+      return;
+    }
+
+    let validId: string;
+    try {
+      validId = validateProfileName(profileParam);
+    } catch (error) {
+      const msg =
+        error instanceof Error && error.message.trim()
+          ? error.message.trim()
+          : 'ID profil tidak valid.';
+      res.status(400).json({ ok: false, error: stripAnsiCodes(msg) });
+      return;
+    }
+
+    const existingProfiles = loadProfilesMetadata();
+    const matchedProfile = existingProfiles.find((p) => p.name === validId);
+    if (!matchedProfile) {
+      res.status(404).json({ ok: false, error: 'Akun tidak ditemukan' });
+      return;
+    }
+
+    const accountsState = loadAccountsState([], { autoWake: false });
+    const isActive =
+      accountsState.activeProfile === validId ||
+      accountsState.accountStatuses[validId]?.status === 'active';
+    if (isActive || existingProfiles.length <= 1) {
+      res.status(400).json({
+        ok: false,
+        error: 'Tidak bisa menghapus akun yang sedang aktif. Jadikan akun lain aktif terlebih dahulu.',
+      });
+      return;
+    }
+
+    const currentSnapshot = uiState.getSnapshot(false);
+    if (currentSnapshot.activeJob?.profileName === validId) {
+      res.status(409).json({
+        ok: false,
+        error: `Profil "${validId}" sedang dipakai oleh job antrean yang berjalan. Tunggu selesai atau hentikan antrean terlebih dahulu.`,
+      });
+      return;
+    }
+
+    const rawDeleteFolder =
+      req.body?.deleteFolder !== undefined ? req.body.deleteFolder : req.query?.deleteFolder;
+    const deleteFolder = parseBooleanFlag(rawDeleteFolder);
+
+    const existingSession = openLoginSessions.get(validId);
+    if (existingSession) {
+      openLoginSessions.delete(validId);
+      await existingSession.context.close().catch(() => {});
+      if (deleteFolder) {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
+    }
+
+    let deletedFolder = false;
+    if (deleteFolder) {
+      const profilesRoot = path.resolve(config.paths.profilesDir);
+      const targetProfilePath = path.resolve(getProfilePath(validId));
+      if (
+        targetProfilePath === profilesRoot ||
+        !targetProfilePath.startsWith(`${profilesRoot}${path.sep}`)
+      ) {
+        res.status(400).json({ ok: false, error: 'Path folder profil tidak valid.' });
+        return;
+      }
+
+      const folderExisted = fs.existsSync(targetProfilePath);
+      try {
+        await fs.promises.rm(targetProfilePath, {
+          recursive: true,
+          force: true,
+          maxRetries: 3,
+          retryDelay: 250,
+        });
+      } catch (rmError) {
+        const errMsg = stripAnsiCodes(
+          rmError instanceof Error && rmError.message.trim()
+            ? rmError.message.trim()
+            : String(rmError)
+        );
+        res.status(409).json({
+          ok: false,
+          error: `Daftar akun atau folder profil gagal dihapus (tutup jendela Brave akun tersebut dulu): ${errMsg}`,
+        });
+        return;
+      }
+      deletedFolder = folderExisted && !fs.existsSync(targetProfilePath);
+    }
+
+    deleteAccountProfile(validId, { folderDeleted: deletedFolder });
+    uiState.clearProfileAuthError(validId);
+    const state = uiState.refreshFromDisk();
+    uiState.addLog(
+      'INFO',
+      'accounts',
+      deletedFolder
+        ? `Akun "${validId}" dan folder data login Brave dihapus.`
+        : `Akun "${validId}" dihapus dari daftar.`
+    );
+
+    res.json({
+      ok: true,
+      deletedId: validId,
+      deletedFolder,
+      profiles: state.profiles,
+      state,
+    });
+  } catch (error) {
+    const rawMsg =
+      error instanceof Error && error.message.trim()
+        ? error.message.trim()
+        : 'Gagal menghapus akun.';
+    res.status(500).json({
+      ok: false,
+      error: stripAnsiCodes(rawMsg) || 'Gagal menghapus akun.',
+    });
   }
 });
 
@@ -724,6 +1083,7 @@ app.post('/api/official/import-jobs', async (req: Request, res: Response) => {
     let imagesDir = '';
     let imagesCount = 0;
     let failedImagesCount = 0;
+    let savedMediaFiles: string[] = [];
 
     if (rotatedUrls.length > 0) {
       try {
@@ -731,6 +1091,7 @@ app.post('/api/official/import-jobs', async (req: Request, res: Response) => {
         imagesDir = downloadResult.imagesDir;
         imagesCount = downloadResult.savedFiles.length;
         failedImagesCount = downloadResult.failedUrls.length;
+        savedMediaFiles = downloadResult.savedFiles;
       } catch (error) {
         safeRemoveJobUploadsDir(jobId);
         if (createdResults.length > 0) {
@@ -754,6 +1115,7 @@ app.post('/api/official/import-jobs', async (req: Request, res: Response) => {
       groupUrl,
       caption: captions[i],
       imagesDir,
+      ...(savedMediaFiles.length > 0 ? { hasMedia: true, mediaFiles: savedMediaFiles } : {}),
       status: 'pending',
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -1012,7 +1374,7 @@ app.post('/api/ai/variations', async (req: Request, res: Response) => {
 app.get('/api/groups', (_req: Request, res: Response) => {
   try {
     const groups = loadGroups(config.paths.groupsFile);
-    res.json({ ok: true, groups });
+    res.json({ ok: true, groups: sanitizeGroupsForUi(groups) });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     res.status(500).json({ error: msg });
@@ -1028,8 +1390,8 @@ app.post('/api/groups', (req: Request, res: Response) => {
     uiState.addLog('INFO', 'server', `Grup permanen ditambahkan: "${result.group.name}" (${result.group.url}).`);
     res.status(201).json({
       ok: true,
-      group: result.group,
-      groups: result.groups,
+      group: sanitizeGroupForUi(result.group),
+      groups: sanitizeGroupsForUi(result.groups),
     });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -1062,8 +1424,8 @@ app.post('/api/groups/bulk', (req: Request, res: Response) => {
       addedCount: result.addedCount,
       duplicateCount: result.duplicateCount,
       invalidCount: result.invalidCount,
-      addedGroups: result.addedGroups,
-      groups: result.groups,
+      addedGroups: sanitizeGroupsForUi(result.addedGroups),
+      groups: sanitizeGroupsForUi(result.groups),
     });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -1073,6 +1435,7 @@ app.post('/api/groups/bulk', (req: Request, res: Response) => {
 
 app.post('/api/groups/bulk-delete', (req: Request, res: Response) => {
   const clearAll = req.body?.clearAll === true;
+  const onlyFailedOrRestricted = req.body?.onlyFailedOrRestricted === true;
   const rawIds = req.body?.ids;
   const cleanIds: string[] = Array.isArray(rawIds)
     ? rawIds
@@ -1081,16 +1444,17 @@ app.post('/api/groups/bulk-delete', (req: Request, res: Response) => {
         .filter(Boolean)
     : [];
 
-  if (!clearAll && (!Array.isArray(rawIds) || cleanIds.length === 0)) {
+  if (!clearAll && !onlyFailedOrRestricted && (!Array.isArray(rawIds) || cleanIds.length === 0)) {
     res.status(400).json({
-      error: 'Masukkan minimal 1 ID grup di "ids" atau set "clearAll": true.',
+      error:
+        'Masukkan minimal 1 ID grup di "ids", set "onlyFailedOrRestricted": true, atau set "clearAll": true.',
     });
     return;
   }
 
   try {
     const result = bulkDeleteGroups(
-      { ids: cleanIds, clearAll },
+      { ids: cleanIds, clearAll, onlyFailedOrRestricted },
       config.paths.groupsFile
     );
     const groups = loadGroups(config.paths.groupsFile);
@@ -1099,13 +1463,15 @@ app.post('/api/groups/bulk-delete', (req: Request, res: Response) => {
       'groups',
       clearAll
         ? `Hapus semua grup: ${result.deletedCount} grup dihapus.`
-        : `Hapus massal grup: ${result.deletedCount} grup dihapus, tersisa ${result.remainingCount} grup.`
+        : onlyFailedOrRestricted
+          ? `Hapus grup gagal/dibatasi: ${result.deletedCount} grup dihapus, tersisa ${result.remainingCount} grup.`
+          : `Hapus massal grup: ${result.deletedCount} grup dihapus, tersisa ${result.remainingCount} grup.`
     );
     res.json({
       ok: true,
       deletedCount: result.deletedCount,
       remainingCount: result.remainingCount,
-      groups,
+      groups: sanitizeGroupsForUi(groups),
     });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -1131,7 +1497,7 @@ app.delete('/api/groups/:id', (req: Request, res: Response) => {
     res.json({
       ok: true,
       deletedId: groupId,
-      groups,
+      groups: sanitizeGroupsForUi(groups),
     });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -1159,8 +1525,8 @@ app.post('/api/groups/:id/reset-membership', (req: Request, res: Response) => {
     );
     res.json({
       ok: true,
-      group: result.group,
-      groups: result.groups,
+      group: sanitizeGroupForUi(result.group),
+      groups: sanitizeGroupsForUi(result.groups),
     });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -1169,13 +1535,17 @@ app.post('/api/groups/:id/reset-membership', (req: Request, res: Response) => {
 });
 
 app.post('/api/jobs', async (req: Request, res: Response) => {
+  const createdJobs: QueueJob[] = [];
+  let jobsPersisted = false;
+
   try {
-    await runMediaUpload(req, res);
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    res.status(400).json({ error: msg });
-    return;
-  }
+    try {
+      await runMediaUpload(req, res);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      res.status(400).json({ error: msg });
+      return;
+    }
 
   const rawPlatforms = parseStringListField(req.body?.platforms);
   if (rawPlatforms.length === 0 && typeof req.body?.platform === 'string' && req.body.platform.trim()) {
@@ -1303,6 +1673,10 @@ app.post('/api/jobs', async (req: Request, res: Response) => {
   const preparedVideos: Array<{ buffer: Buffer; baseName: string; ext: SupportedVideoExt }> = [];
 
   for (const file of files) {
+    if (!file.buffer || file.buffer.length === 0) {
+      res.status(400).json({ error: `File "${file.originalname || 'media'}" kosong (0 byte).` });
+      return;
+    }
     if (isVideoFile(file)) {
       if (file.size > MAX_VIDEO_FILE_SIZE_BYTES) {
         res.status(400).json({ error: 'Ukuran maksimal setiap video adalah 100 MB.' });
@@ -1327,7 +1701,7 @@ app.post('/api/jobs', async (req: Request, res: Response) => {
   }
 
   if (validPlatforms.includes('instagram_reels') && preparedVideos.length === 0) {
-    res.status(400).json({ error: 'Reels IG membutuhkan file video (.mp4, .mov, atau .webm).' });
+    res.status(400).json({ error: 'Reels IG membutuhkan file video (.mp4, .mov, .webm, atau .m4v).' });
     return;
   }
 
@@ -1412,7 +1786,6 @@ app.post('/api/jobs', async (req: Request, res: Response) => {
     }
   }
 
-  const createdJobs: QueueJob[] = [];
   const skippedPairs: Array<{
     profileName: string;
     groupUrl: string;
@@ -1434,6 +1807,16 @@ app.post('/api/jobs', async (req: Request, res: Response) => {
       for (const groupUrl of targetGroupUrls) {
         if (platform === 'facebook_group' && groupUrl) {
           const savedGroup = groupByNormUrl.get(normalizeFacebookGroupUrl(groupUrl));
+          const restrictedReason = savedGroup?.restrictedReason?.trim();
+          if (restrictedReason) {
+            skippedPairs.push({
+              profileName,
+              groupUrl,
+              groupName: savedGroup?.name || groupUrl,
+              reason: restrictedReason,
+            });
+            continue;
+          }
           if (
             !autoJoinIfNotJoined &&
             (savedGroup?.notJoinedProfiles?.includes(profileName) ||
@@ -1451,6 +1834,7 @@ app.post('/api/jobs', async (req: Request, res: Response) => {
 
         const jobId = allocateNextJobId();
         let imagesDir = '';
+        let savedMediaFiles: string[] = [];
         let resolvedCaption = resolvedAccountCaption;
 
         if (
@@ -1475,6 +1859,7 @@ app.post('/api/jobs', async (req: Request, res: Response) => {
               uploadsDir: config.paths.uploadsDir,
             });
             imagesDir = savedVideos.imagesDir;
+            savedMediaFiles.push(...savedVideos.savedFiles);
           } else {
             if (preparedImages.length > 0) {
               if (preProcessedImagePool.length > 0) {
@@ -1486,6 +1871,7 @@ app.post('/api/jobs', async (req: Request, res: Response) => {
                   fs.writeFileSync(path.join(jobUploadDir, item.fileName), item.buffer);
                 }
                 imagesDir = `./uploads/${jobId}`;
+                savedMediaFiles.push(...poolVariant.map((item) => item.fileName));
               } else {
                 const savedImages = await saveAntiDuplicateImagesToJobDir({
                   files: preparedImages,
@@ -1495,6 +1881,7 @@ app.post('/api/jobs', async (req: Request, res: Response) => {
                   maxImages: MAX_UPLOAD_FILES,
                 });
                 imagesDir = savedImages.imagesDir;
+                savedMediaFiles.push(...savedImages.savedFiles);
               }
             }
             if (preparedVideos.length > 0) {
@@ -1508,15 +1895,17 @@ app.post('/api/jobs', async (req: Request, res: Response) => {
               if (!imagesDir) {
                 imagesDir = savedVideos.imagesDir;
               }
+              savedMediaFiles.push(...savedVideos.savedFiles);
             }
           }
         } catch (error) {
+          console.error('[POST /api/jobs] Gagal memproses media:', error);
           safeRemoveJobUploadsDir(jobId);
           for (const created of createdJobs) {
             safeRemoveJobUploadsDir(created.id);
           }
           const msg = error instanceof Error ? error.message : String(error);
-          res.status(500).json({ error: `Gagal memproses dan menyimpan media: ${msg}` });
+          res.status(500).json({ ok: false, error: `Gagal memproses dan menyimpan media: ${msg}` });
           return;
         }
 
@@ -1528,6 +1917,7 @@ app.post('/api/jobs', async (req: Request, res: Response) => {
           ...(groupUrl ? { groupUrl } : {}),
           caption: resolvedCaption,
           imagesDir,
+          ...(savedMediaFiles.length > 0 ? { hasMedia: true, mediaFiles: savedMediaFiles } : {}),
           status: 'pending',
           ...(scheduledAtIso ? { scheduledAt: scheduledAtIso } : {}),
           createdAt: nowIso,
@@ -1544,18 +1934,20 @@ app.post('/api/jobs', async (req: Request, res: Response) => {
 
   try {
     addJobs(config.paths.jobsFile, createdJobs);
+    jobsPersisted = true;
   } catch (error) {
+    console.error('[POST /api/jobs] Gagal menyimpan jobs.json:', error);
     for (const created of createdJobs) {
       safeRemoveJobUploadsDir(created.id);
     }
     const msg = error instanceof Error ? error.message : String(error);
-    res.status(500).json({ error: `Gagal menyimpan job ke jobs.json: ${msg}` });
+    res.status(500).json({ ok: false, error: `Gagal menyimpan job ke jobs.json: ${msg}` });
     return;
   }
 
   const state = uiState.refreshFromDisk();
   const skippedSummaryText =
-    skippedPairs.length > 0 ? `, ${skippedPairs.length} pasangan dilewati (belum join)` : '';
+    skippedPairs.length > 0 ? `, ${skippedPairs.length} pasangan dilewati (belum join / dibatasi admin)` : '';
   const scheduleSummaryText = scheduledAtIso ? `, jadwal=${scheduledAtIso}` : '';
   uiState.addLog(
     'INFO',
@@ -1563,17 +1955,38 @@ app.post('/api/jobs', async (req: Request, res: Response) => {
     `${createdJobs.length} job ditambahkan (${validProfiles.join(', ')} · ${validPlatforms.join(', ')}, ${preparedImages.length} foto, ${preparedVideos.length} video${scheduleSummaryText}${skippedSummaryText}).`
   );
 
-  res.status(createdJobs.length > 0 ? 201 : 200).json({
-    ok: true,
-    job: createdJobs[0] ?? null,
-    jobs: createdJobs,
-    totalJobsCreated: createdJobs.length,
-    skippedPairs,
-    skippedCount: skippedPairs.length,
-    imagesCount: preparedImages.length,
-    videosCount: preparedVideos.length,
-    state,
-  });
+    res.status(createdJobs.length > 0 ? 201 : 200).json({
+      ok: true,
+      job: createdJobs[0] ?? null,
+      jobs: createdJobs,
+      totalJobsCreated: createdJobs.length,
+      skippedPairs,
+      skippedCount: skippedPairs.length,
+      imagesCount: preparedImages.length,
+      videosCount: preparedVideos.length,
+      state,
+    });
+  } catch (error) {
+    console.error('[POST /api/jobs] Unexpected error:', error);
+    if (!jobsPersisted && createdJobs.length > 0) {
+      for (const created of createdJobs) {
+        try {
+          safeRemoveJobUploadsDir(created.id);
+        } catch {
+          // Best-effort cleanup of upload directories.
+        }
+      }
+    }
+    const rawMsg =
+      error instanceof Error && error.message.trim()
+        ? error.message.trim()
+        : String(error || 'Terjadi kesalahan internal pada server.');
+    const msg = stripAnsiCodes(rawMsg);
+    uiState.addLog('ERROR', 'server', `Gagal membuat antrean (/api/jobs): ${msg}`);
+    if (!res.headersSent) {
+      res.status(500).json({ ok: false, error: msg });
+    }
+  }
 });
 
 app.post('/api/jobs/:id/reset', (req: Request, res: Response) => {

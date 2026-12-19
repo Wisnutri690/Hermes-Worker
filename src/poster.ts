@@ -3,8 +3,13 @@ import path from 'node:path';
 import type { BrowserContext, Locator, Page } from 'playwright';
 import { config, formatTimestamp, PROJECT_ROOT } from './config';
 
-const IMAGE_EXTENSIONS = /\.(jpe?g|png|webp)$/i;
-const VIDEO_EXTENSIONS = /\.(mp4|mov|webm)$/i;
+const IMAGE_EXTENSIONS = /\.(jpe?g|png|webp|jfif)$/i;
+const VIDEO_EXTENSIONS = /\.(mp4|mov|webm|m4v)$/i;
+
+const VIDEO_PREVIEW_APPEAR_TIMEOUT_MS = 30_000;
+const VIDEO_UPLOAD_READY_TIMEOUT_MS = 120_000;
+const VIDEO_POST_DETACH_REMAINING_TIMEOUT_MS = 40_000;
+const IMAGE_POST_DETACH_REMAINING_TIMEOUT_MS = 22_500;
 
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -45,6 +50,23 @@ export class AuthSessionError extends Error {
     this.reason = reason;
     this.profileName = profileName;
     this.screenshotPath = screenshotPath;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
+/**
+ * Error thrown when a job expects media or has unreadable/unsupported files in its upload directory,
+ * preventing accidental text-only posts.
+ */
+export class MediaMissingError extends Error {
+  readonly mediaDir: string;
+  readonly jobId?: string;
+
+  constructor(message: string, mediaDir: string, jobId?: string) {
+    super(message);
+    this.name = 'MediaMissingError';
+    this.mediaDir = mediaDir;
+    this.jobId = jobId;
     Object.setPrototypeOf(this, new.target.prototype);
   }
 }
@@ -95,9 +117,12 @@ export interface PostToGroupOptions {
   groupUrl: string;
   caption: string;
   imagesDir?: string;
+  expectMedia?: boolean;
   dryRun: boolean;
   autoJoinIfNeeded?: boolean;
   autoJoinIfNotJoined?: boolean;
+  skipInitialSessionCheck?: boolean;
+  onSessionVerified?: () => void;
   jobId?: string;
   logPrefix?: string;
   onStep?: (info: PostStepInfo) => void;
@@ -107,24 +132,75 @@ export interface PostToPlatformOptions {
   profileName: string;
   caption: string;
   imagesDir?: string;
+  expectMedia?: boolean;
   dryRun: boolean;
   jobId?: string;
   logPrefix?: string;
   onStep?: (info: PostStepInfo) => void;
 }
 
+export interface JobMediaInspection {
+  exists: boolean;
+  resolvedDir: string;
+  allFiles: string[];
+  images: string[];
+  videos: string[];
+  unsupportedFiles: string[];
+}
+
+export interface ValidatedJobMedia {
+  images: string[];
+  videos: string[];
+  allMedia: string[];
+  unsupportedFiles: string[];
+  hasVideo: boolean;
+  mediaDir: string;
+}
+
+interface UploadedMediaSummary {
+  uploadedCount: number;
+  imagesCount: number;
+  videosCount: number;
+  hasVideo: boolean;
+  sawProgressBar: boolean;
+}
+
+function formatDisplayMediaDir(trimmedDir: string, jobId?: string): string {
+  if (trimmedDir) {
+    return trimmedDir.replace(/\\/g, '/').replace(/^\.\//, '');
+  }
+  if (jobId?.trim()) {
+    return `uploads/${jobId.trim()}`;
+  }
+  return '(tanpa folder)';
+}
+
 /**
- * Scan a job media directory and return absolute paths for images and videos, sorted deterministically.
+ * Inspect a job media directory and categorize regular files into images, videos, and unsupported files.
  */
-export function scanJobMediaFiles(imagesDir?: string): { images: string[]; videos: string[] } {
+export function inspectJobMediaDir(imagesDir?: string): JobMediaInspection {
   const trimmedDir = imagesDir?.trim();
   if (!trimmedDir) {
-    return { images: [], videos: [] };
+    return {
+      exists: false,
+      resolvedDir: '',
+      allFiles: [],
+      images: [],
+      videos: [],
+      unsupportedFiles: [],
+    };
   }
 
   const resolvedDir = path.resolve(PROJECT_ROOT, trimmedDir);
   if (!fs.existsSync(resolvedDir) || !fs.statSync(resolvedDir).isDirectory()) {
-    return { images: [], videos: [] };
+    return {
+      exists: false,
+      resolvedDir,
+      allFiles: [],
+      images: [],
+      videos: [],
+      unsupportedFiles: [],
+    };
   }
 
   const fileNames = fs
@@ -135,6 +211,7 @@ export function scanJobMediaFiles(imagesDir?: string): { images: string[]; video
 
   const images: string[] = [];
   const videos: string[] = [];
+  const unsupportedFiles: string[] = [];
 
   for (const fileName of fileNames) {
     const fullPath = path.join(resolvedDir, fileName);
@@ -142,10 +219,119 @@ export function scanJobMediaFiles(imagesDir?: string): { images: string[]; video
       images.push(fullPath);
     } else if (VIDEO_EXTENSIONS.test(fileName)) {
       videos.push(fullPath);
+    } else {
+      unsupportedFiles.push(fileName);
     }
   }
 
-  return { images, videos };
+  return {
+    exists: true,
+    resolvedDir,
+    allFiles: fileNames,
+    images,
+    videos,
+    unsupportedFiles,
+  };
+}
+
+/**
+ * Scan a job media directory and return absolute paths for images and videos, sorted deterministically.
+ */
+export function scanJobMediaFiles(imagesDir?: string): { images: string[]; videos: string[] } {
+  const inspection = inspectJobMediaDir(imagesDir);
+  return { images: inspection.images, videos: inspection.videos };
+}
+
+/**
+ * Validate job media directory contents and throw MediaMissingError if expected media is missing,
+ * the directory contains only unsupported files, or a required video is absent.
+ */
+export function validateJobMediaOrThrow(params: {
+  imagesDir?: string;
+  expectMedia?: boolean;
+  jobId?: string;
+  requireVideo?: boolean;
+}): ValidatedJobMedia {
+  const trimmedDir = (params.imagesDir ?? '').trim();
+  const displayDir = formatDisplayMediaDir(trimmedDir, params.jobId);
+
+  if (!trimmedDir) {
+    if (params.expectMedia || params.requireVideo) {
+      throw new MediaMissingError(
+        `Media tidak terbaca/kosong di ${displayDir} — posting dibatalkan`,
+        trimmedDir,
+        params.jobId
+      );
+    }
+
+    if (params.jobId?.trim()) {
+      const fallbackDir = path.resolve(config.paths.uploadsDir, params.jobId.trim());
+      if (fs.existsSync(fallbackDir) && fs.statSync(fallbackDir).isDirectory()) {
+        const fallbackInspection = inspectJobMediaDir(fallbackDir);
+        if (
+          fallbackInspection.allFiles.length > 0 &&
+          fallbackInspection.images.length === 0 &&
+          fallbackInspection.videos.length === 0
+        ) {
+          throw new MediaMissingError(
+            `Media tidak terbaca/kosong di ${displayDir} (ditemukan ${fallbackInspection.unsupportedFiles.length} file tidak didukung: ${fallbackInspection.unsupportedFiles.slice(0, 3).join(', ')}) — posting dibatalkan`,
+            fallbackDir,
+            params.jobId
+          );
+        }
+      }
+    }
+
+    return {
+      images: [],
+      videos: [],
+      allMedia: [],
+      unsupportedFiles: [],
+      hasVideo: false,
+      mediaDir: '',
+    };
+  }
+
+  const inspection = inspectJobMediaDir(trimmedDir);
+  if (!inspection.exists) {
+    throw new MediaMissingError(
+      `Media tidak terbaca/kosong di ${displayDir} (folder tidak ditemukan) — posting dibatalkan`,
+      trimmedDir,
+      params.jobId
+    );
+  }
+
+  if (inspection.images.length === 0 && inspection.videos.length === 0) {
+    if (inspection.unsupportedFiles.length > 0) {
+      throw new MediaMissingError(
+        `Media tidak terbaca/kosong di ${displayDir} (ditemukan ${inspection.unsupportedFiles.length} file tidak didukung: ${inspection.unsupportedFiles.slice(0, 3).join(', ')}) — posting dibatalkan`,
+        trimmedDir,
+        params.jobId
+      );
+    }
+    throw new MediaMissingError(
+      `Media tidak terbaca/kosong di ${displayDir} (folder kosong) — posting dibatalkan`,
+      trimmedDir,
+      params.jobId
+    );
+  }
+
+  if (params.requireVideo && inspection.videos.length === 0) {
+    throw new MediaMissingError(
+      `Media video tidak terbaca/kosong di ${displayDir} (Reels IG membutuhkan file video) — posting dibatalkan`,
+      trimmedDir,
+      params.jobId
+    );
+  }
+
+  return {
+    images: inspection.images,
+    videos: inspection.videos,
+    allMedia: [...inspection.images, ...inspection.videos],
+    unsupportedFiles: inspection.unsupportedFiles,
+    hasVideo: inspection.videos.length > 0,
+    mediaDir: trimmedDir,
+  };
 }
 
 /**
@@ -202,6 +388,19 @@ export type PostToGroupResult =
   | PostToGroupNotJoinedResult
   | PostToGroupRestrictedResult
   | PostToGroupAccountBannedResult;
+
+const PARTICIPANT_REVIEW_MANUAL_REQUIRED_REASON =
+  'Grup meminta jawaban pertanyaan admin manual (Tinjauan Peserta)';
+
+interface ParticipantReviewModalResult {
+  handled: boolean;
+  blocked: boolean;
+  reason?: string;
+}
+
+type OpenGroupComposerResult =
+  | { status: 'open'; modal: Locator }
+  | { status: 'restricted'; reason: string };
 
 async function readComposerText(locator: Locator): Promise<string> {
   return locator
@@ -365,11 +564,39 @@ export async function assertAuthenticated(
   }
 }
 
+async function isLoginOrCheckpointDetected(page: Page): Promise<boolean> {
+  const currentUrl = page.url().toLowerCase();
+  if (
+    currentUrl.includes('/login') ||
+    currentUrl.includes('login.php') ||
+    currentUrl.includes('/checkpoint') ||
+    currentUrl.includes('/two_step_verification') ||
+    currentUrl.includes('/authentication') ||
+    currentUrl.includes('/recover')
+  ) {
+    return true;
+  }
+  const emailVisible = await page
+    .locator('input[name="email"]')
+    .first()
+    .isVisible()
+    .catch(() => false);
+  const passVisible = await page
+    .locator('input[name="pass"]')
+    .first()
+    .isVisible()
+    .catch(() => false);
+  return emailVisible && passVisible;
+}
+
 /**
  * Find and click the group post composer trigger using flexible EN & ID selectors,
  * retrying up to 2 times if the composer modal does not appear promptly.
  */
-async function openGroupComposerModal(page: Page, logPrefix: string): Promise<Locator> {
+async function openGroupComposerModal(
+  page: Page,
+  logPrefix: string
+): Promise<OpenGroupComposerResult> {
   const standardTriggers: Array<{ label: string; locator: Locator }> = [
     {
       label: 'role=button (EN/ID)',
@@ -420,17 +647,30 @@ async function openGroupComposerModal(page: Page, logPrefix: string): Promise<Lo
     .first();
 
   const MAX_RETRIES = 2;
+  let extraReviewRetryUsed = false;
+  let skipAttemptWarning = false;
 
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+  for (let attempt = 0; attempt <= MAX_RETRIES + (extraReviewRetryUsed ? 1 : 0); attempt++) {
+    const preClickReview = await handleParticipantReviewModal(page, logPrefix);
+    if (preClickReview.blocked) {
+      return {
+        status: 'restricted',
+        reason: preClickReview.reason ?? PARTICIPANT_REVIEW_MANUAL_REQUIRED_REASON,
+      };
+    }
+
     if (attempt > 0) {
       if (await modal.isVisible().catch(() => false)) {
-        return modal;
+        return { status: 'open', modal };
       }
-      console.warn(
-        `${logPrefix} Modal composer belum muncul dalam 10 detik, scroll ke atas dan coba ulang (${attempt}/${MAX_RETRIES})...`
-      );
+      if (!skipAttemptWarning) {
+        console.warn(
+          `${logPrefix} Modal composer belum muncul, scroll ke atas dan coba ulang (${attempt}/${MAX_RETRIES})...`
+        );
+      }
+      skipAttemptWarning = false;
       await page.evaluate(() => window.scrollTo(0, 0));
-      await sleep(1_000);
+      await sleep(600);
     }
 
     const candidates =
@@ -439,24 +679,57 @@ async function openGroupComposerModal(page: Page, logPrefix: string): Promise<Lo
         : [...photoVideoTriggers, ...standardTriggers];
 
     let clickedTrigger = false;
-    const triggerTimeoutMs = attempt === 0 ? 10_000 : 5_000;
 
     for (const candidate of candidates) {
       try {
-        await candidate.locator.waitFor({ state: 'visible', timeout: triggerTimeoutMs });
-        await candidate.locator.scrollIntoViewIfNeeded();
-        await candidate.locator.click();
+        if (!(await candidate.locator.isVisible().catch(() => false))) {
+          continue;
+        }
+        await candidate.locator.scrollIntoViewIfNeeded({ timeout: 4_000 }).catch(() => {});
+        await candidate.locator.click({ timeout: 5_000 });
         console.log(
-          `${logPrefix} Kotak composer diklik via selector: ${candidate.label} (percobaan ${attempt + 1}/${MAX_RETRIES + 1})`
+          `${logPrefix} Kotak composer diklik via selector: ${candidate.label} (instan, percobaan ${attempt + 1}/${MAX_RETRIES + 1})`
         );
         clickedTrigger = true;
         break;
       } catch {
-        // Try the next selector candidate.
+        // Continue to fallback waitFor loop.
       }
     }
 
     if (!clickedTrigger) {
+      for (const [idx, candidate] of candidates.entries()) {
+        const triggerTimeoutMs = attempt === 0 ? (idx === 0 ? 4_500 : 2_500) : 2_500;
+        try {
+          await candidate.locator.waitFor({ state: 'visible', timeout: triggerTimeoutMs });
+          await candidate.locator.scrollIntoViewIfNeeded({ timeout: 4_000 }).catch(() => {});
+          await candidate.locator.click({ timeout: 5_000 });
+          console.log(
+            `${logPrefix} Kotak composer diklik via selector: ${candidate.label} (percobaan ${attempt + 1}/${MAX_RETRIES + 1})`
+          );
+          clickedTrigger = true;
+          break;
+        } catch {
+          // Try the next selector candidate.
+        }
+      }
+    }
+
+    if (!clickedTrigger) {
+      const postClickFailReview = await handleParticipantReviewModal(page, logPrefix);
+      if (postClickFailReview.blocked) {
+        return {
+          status: 'restricted',
+          reason: postClickFailReview.reason ?? PARTICIPANT_REVIEW_MANUAL_REQUIRED_REASON,
+        };
+      }
+      if (postClickFailReview.handled) {
+        skipAttemptWarning = true;
+        if (attempt >= MAX_RETRIES && !extraReviewRetryUsed) {
+          extraReviewRetryUsed = true;
+        }
+        continue;
+      }
       if (attempt < MAX_RETRIES) {
         continue;
       }
@@ -466,78 +739,240 @@ async function openGroupComposerModal(page: Page, logPrefix: string): Promise<Lo
       );
     }
 
-    const modalTimeoutMs = attempt < MAX_RETRIES ? 10_000 : 25_000;
-    try {
-      await modal.waitFor({ state: 'visible', timeout: modalTimeoutMs });
-      return modal;
-    } catch {
-      if (attempt === MAX_RETRIES) {
-        throw new Error(
-          `Modal composer div[role="dialog"] gagal terbuka setelah ${MAX_RETRIES}x retry (timeout ${modalTimeoutMs}ms).`
-        );
+    const modalTimeoutMs = attempt < MAX_RETRIES ? 8_000 : 15_000;
+    const deadline = Date.now() + modalTimeoutMs;
+    let shouldReclickComposer = false;
+
+    while (Date.now() < deadline) {
+      if (await modal.isVisible().catch(() => false)) {
+        return { status: 'open', modal };
       }
+
+      const review = await handleParticipantReviewModal(page, logPrefix);
+      if (review.blocked) {
+        return {
+          status: 'restricted',
+          reason: review.reason ?? PARTICIPANT_REVIEW_MANUAL_REQUIRED_REASON,
+        };
+      }
+      if (review.handled) {
+        await sleep(1_000);
+        if (await modal.isVisible().catch(() => false)) {
+          return { status: 'open', modal };
+        }
+        console.log(
+          `${logPrefix} Modal Tinjauan Peserta selesai; mengulang klik pemicu composer grup...`
+        );
+        shouldReclickComposer = true;
+        skipAttemptWarning = true;
+        if (attempt >= MAX_RETRIES && !extraReviewRetryUsed) {
+          extraReviewRetryUsed = true;
+        }
+        break;
+      }
+
+      await sleep(350);
+    }
+
+    if (await modal.isVisible().catch(() => false)) {
+      return { status: 'open', modal };
+    }
+
+    if (!shouldReclickComposer && attempt >= MAX_RETRIES + (extraReviewRetryUsed ? 1 : 0)) {
+      throw new Error(
+        `Modal composer div[role="dialog"] gagal terbuka setelah ${MAX_RETRIES}x retry (timeout ${modalTimeoutMs}ms).`
+      );
     }
   }
 
   throw new Error('Modal composer div[role="dialog"] gagal terbuka.');
 }
 
+async function findComposerFileInput(
+  modal: Locator,
+  requiresVideo: boolean
+): Promise<{ locator: Locator; accept: string } | null> {
+  const inputs = modal.locator('input[type="file"]');
+  const count = await inputs.count().catch(() => 0);
+  if (count === 0) {
+    return null;
+  }
+
+  let fallbackGeneral: { locator: Locator; accept: string } | null = null;
+  let fallbackAny: { locator: Locator; accept: string } | null = null;
+
+  for (let i = 0; i < count; i++) {
+    const candidate = inputs.nth(i);
+    const rawAccept = ((await candidate.getAttribute('accept').catch(() => null)) ?? '').trim();
+    const lowerAccept = rawAccept.toLowerCase();
+    const entry = { locator: candidate, accept: rawAccept || '(kosong/semua)' };
+
+    if (!fallbackAny) {
+      fallbackAny = entry;
+    }
+
+    if (requiresVideo) {
+      if (
+        lowerAccept.includes('video') ||
+        lowerAccept.includes('.mp4') ||
+        lowerAccept.includes('.mov') ||
+        lowerAccept.includes('.m4v') ||
+        lowerAccept.includes('*/*')
+      ) {
+        return entry;
+      }
+      if (!rawAccept && !fallbackGeneral) {
+        fallbackGeneral = entry;
+      }
+    } else {
+      if (lowerAccept.includes('image') || lowerAccept.includes('*/*')) {
+        return entry;
+      }
+      if (!rawAccept && !fallbackGeneral) {
+        fallbackGeneral = entry;
+      }
+    }
+  }
+
+  if (requiresVideo) {
+    return fallbackGeneral;
+  }
+
+  return fallbackGeneral ?? fallbackAny;
+}
+
+async function hasVisibleProgressBar(modal: Locator): Promise<boolean> {
+  const bars = modal.locator('[role="progressbar"]');
+  const count = await bars.count().catch(() => 0);
+  for (let i = 0; i < count; i++) {
+    if (await bars.nth(i).isVisible().catch(() => false)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function hasVisibleVideoPreview(modal: Locator): Promise<boolean> {
+  const previewSelectors = [
+    'video',
+    'canvas',
+    'img[src^="blob:"]',
+    'img[src^="data:"]',
+    '[aria-label*="Edit video" i]',
+    '[aria-label*="Video options" i]',
+    '[aria-label*="Opsi video" i]',
+    '[aria-label*="Edit all" i]',
+    '[aria-label*="Edit semua" i]',
+    '[aria-label*="Remove video" i]',
+    '[aria-label*="Hapus video" i]',
+    '[aria-label*="Remove photo" i]',
+    '[aria-label*="Hapus foto" i]',
+    '[aria-label*="Add photos/videos" i]',
+    '[aria-label*="Tambahkan foto/video" i]',
+  ];
+  const combined = modal.locator(previewSelectors.join(', '));
+  const count = await combined.count().catch(() => 0);
+  for (let i = 0; i < count; i++) {
+    if (await combined.nth(i).isVisible().catch(() => false)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function findPostButtonFast(modal: Locator): Promise<Locator | null> {
+  const primary = modal.getByRole('button', { name: /^(post|posting|kirim)$/i }).first();
+  if (await primary.isVisible().catch(() => false)) {
+    return primary;
+  }
+  const fallback = modal
+    .locator(
+      '[aria-label="Post"], [aria-label="Posting"], div[role="button"]:has-text("Post"), div[role="button"]:has-text("Posting")'
+    )
+    .last();
+  if (await fallback.isVisible().catch(() => false)) {
+    return fallback;
+  }
+  return null;
+}
+
+async function isButtonCurrentlyEnabled(button: Locator): Promise<boolean> {
+  const ariaDisabled = await button.getAttribute('aria-disabled').catch(() => null);
+  const propDisabled = await button.isDisabled().catch(() => false);
+  return ariaDisabled !== 'true' && !propDisabled;
+}
+
 /**
- * Scan imagesDir for supported images and upload them into the composer modal.
+ * Scan imagesDir for supported images and videos, validate against missing/unsupported media,
+ * and upload them into the composer modal.
  */
-async function uploadImages(
+async function uploadMediaToComposer(
   page: Page,
   modal: Locator,
-  imagesDir: string | undefined,
+  options: { imagesDir?: string; expectMedia?: boolean; jobId?: string },
   logPrefix: string
-): Promise<number> {
-  const trimmedDir = imagesDir?.trim();
-  if (!trimmedDir) {
-    return 0;
+): Promise<UploadedMediaSummary> {
+  const validated = validateJobMediaOrThrow({
+    imagesDir: options.imagesDir,
+    expectMedia: options.expectMedia,
+    jobId: options.jobId,
+  });
+
+  if (validated.allMedia.length === 0) {
+    return {
+      uploadedCount: 0,
+      imagesCount: 0,
+      videosCount: 0,
+      hasVideo: false,
+      sawProgressBar: false,
+    };
   }
 
-  const resolvedDir = path.resolve(PROJECT_ROOT, trimmedDir);
-  if (!fs.existsSync(resolvedDir) || !fs.statSync(resolvedDir).isDirectory()) {
-    throw new Error(`Folder imagesDir tidak ditemukan: ${resolvedDir}`);
-  }
+  const imageNames = validated.images.map((p) => path.basename(p));
+  const videoNames = validated.videos.map((p) => path.basename(p));
 
-  const imageFiles = fs
-    .readdirSync(resolvedDir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && IMAGE_EXTENSIONS.test(entry.name))
-    .map((entry) => entry.name)
-    .sort((a, b) => a.localeCompare(b));
-
-  if (imageFiles.length === 0) {
-    console.warn(
-      `${logPrefix} Peringatan: Tidak ada file gambar (.jpg/.jpeg/.png/.webp) di ${resolvedDir}. Melanjutkan dengan caption teks saja.`
+  if (imageNames.length > 0) {
+    console.log(
+      `${logPrefix} Ditemukan ${imageNames.length} gambar di ${validated.mediaDir}: ${imageNames.join(', ')}`
     );
-    return 0;
+  }
+  if (videoNames.length > 0) {
+    console.log(
+      `${logPrefix} Ditemukan ${videoNames.length} video di ${validated.mediaDir}: ${videoNames.join(', ')}`
+    );
+  }
+  if (validated.unsupportedFiles.length > 0) {
+    console.warn(
+      `${logPrefix} Peringatan: Mengabaikan ${validated.unsupportedFiles.length} file tidak didukung di ${validated.mediaDir}: ${validated.unsupportedFiles.join(', ')}`
+    );
   }
 
-  const imagePaths = imageFiles.map((fileName) => path.join(resolvedDir, fileName));
-  console.log(
-    `${logPrefix} Ditemukan ${imageFiles.length} gambar di ${trimmedDir}: ${imageFiles.join(', ')}`
-  );
+  let matchedInput = await findComposerFileInput(modal, validated.hasVideo);
 
-  const fileInput = modal
-    .locator('input[type="file"][accept*="image"], input[type="file"]')
-    .first();
-
-  if ((await fileInput.count()) === 0) {
-    const photoButton = modal
+  if (!matchedInput) {
+    const photoVideoButton = modal
       .locator(
         '[aria-label*="Photo/video" i], [aria-label*="Foto/video" i], [aria-label*="Photo" i], [aria-label*="Foto" i]'
       )
       .first();
 
-    if ((await photoButton.count()) > 0) {
-      await photoButton.click();
-      await fileInput.waitFor({ state: 'attached', timeout: 5_000 }).catch(() => {});
+    if ((await photoVideoButton.count()) > 0) {
+      await photoVideoButton.click().catch(() => {});
+      await modal
+        .locator('input[type="file"]')
+        .first()
+        .waitFor({ state: 'attached', timeout: 5_000 })
+        .catch(() => {});
+      await sleep(500);
+      matchedInput = await findComposerFileInput(modal, validated.hasVideo);
     }
   }
 
-  if ((await fileInput.count()) > 0) {
-    await fileInput.setInputFiles(imagePaths);
+  if (matchedInput) {
+    console.log(
+      `${logPrefix} Mengunggah ${validated.allMedia.length} file media ke input[type="file"] (accept=${matchedInput.accept})...`
+    );
+    await matchedInput.locator.setInputFiles(validated.allMedia);
   } else {
     const addPhotosTrigger = modal
       .locator(
@@ -545,11 +980,97 @@ async function uploadImages(
       )
       .first();
 
-    const [fileChooser] = await Promise.all([
-      page.waitForEvent('filechooser', { timeout: 10_000 }),
-      addPhotosTrigger.click(),
-    ]);
-    await fileChooser.setFiles(imagePaths);
+    if ((await addPhotosTrigger.count()) > 0) {
+      console.log(`${logPrefix} Membuka filechooser melalui tombol Tambah foto/video...`);
+      const [fileChooser] = await Promise.all([
+        page.waitForEvent('filechooser', { timeout: 10_000 }),
+        addPhotosTrigger.click(),
+      ]);
+      await fileChooser.setFiles(validated.allMedia);
+    } else {
+      const anyFileInput = modal.locator('input[type="file"]').last();
+      if ((await anyFileInput.count()) > 0) {
+        const rawAccept = ((await anyFileInput.getAttribute('accept').catch(() => null)) ?? '').trim();
+        console.warn(
+          `${logPrefix} Input video spesifik tidak ditemukan; menggunakan fallback input[type="file"] terakhir (accept=${rawAccept || '(kosong/semua)'}).`
+        );
+        await anyFileInput.setInputFiles(validated.allMedia);
+      } else {
+        throw new Error(
+          `Gagal menemukan input[type="file"] atau tombol Photo/video di modal composer untuk mengunggah ${validated.allMedia.length} file media.`
+        );
+      }
+    }
+  }
+
+  if (validated.hasVideo) {
+    await sleep(1_500);
+    const appearDeadline = Date.now() + VIDEO_PREVIEW_APPEAR_TIMEOUT_MS;
+    let sawProgressBar = false;
+    let sawPreview = false;
+
+    while (Date.now() < appearDeadline) {
+      if (!(await modal.isVisible().catch(() => false))) {
+        throw new Error('Modal composer tertutup secara tak terduga saat memulai unggah video.');
+      }
+      if (await hasVisibleProgressBar(modal)) {
+        sawProgressBar = true;
+        break;
+      }
+      if (await hasVisibleVideoPreview(modal)) {
+        sawPreview = true;
+        break;
+      }
+      await sleep(500);
+    }
+
+    if (sawProgressBar) {
+      console.log(
+        `${logPrefix} Indikator upload video terdeteksi — menunggu hingga proses upload selesai (maks ${Math.round(VIDEO_UPLOAD_READY_TIMEOUT_MS / 1_000)} detik)...`
+      );
+      const progressStart = Date.now();
+      const progressDeadline = progressStart + VIDEO_UPLOAD_READY_TIMEOUT_MS;
+      let lastLogAt = progressStart;
+
+      while (true) {
+        if (!(await modal.isVisible().catch(() => false))) {
+          throw new Error('Modal composer tertutup secara tak terduga saat video sedang diunggah.');
+        }
+        const stillUploading = await hasVisibleProgressBar(modal);
+        if (!stillUploading) {
+          break;
+        }
+        const now = Date.now();
+        if (now >= progressDeadline) {
+          throw new Error(
+            `Proses upload video belum selesai setelah ${Math.round(VIDEO_UPLOAD_READY_TIMEOUT_MS / 1_000)} detik.`
+          );
+        }
+        if (now - lastLogAt >= 10_000) {
+          const elapsedSec = Math.round((now - progressStart) / 1_000);
+          console.log(`${logPrefix} Masih mengunggah video ke Facebook... (${elapsedSec}s)`);
+          lastLogAt = now;
+        }
+        await sleep(1_000);
+      }
+    } else if (!sawPreview) {
+      console.warn(
+        `${logPrefix} Pratinjau atau progressbar video belum terdeteksi dalam ${Math.round(VIDEO_PREVIEW_APPEAR_TIMEOUT_MS / 1_000)}s; verifikasi ulang akan dilakukan sebelum klik Post.`
+      );
+    }
+
+    await sleep(1_500);
+    console.log(
+      `${logPrefix} Media video (${validated.videos.length} video${validated.images.length > 0 ? `, ${validated.images.length} gambar` : ''}) selesai diunggah ke modal composer.`
+    );
+
+    return {
+      uploadedCount: validated.allMedia.length,
+      imagesCount: validated.images.length,
+      videosCount: validated.videos.length,
+      hasVideo: true,
+      sawProgressBar,
+    };
   }
 
   // Wait for upload progress indicators (if any) and image preview rendering to settle.
@@ -559,7 +1080,86 @@ async function uploadImages(
   }
   await sleep(4_000);
   console.log(`${logPrefix} Gambar berhasil diunggah ke modal composer.`);
-  return imagePaths.length;
+  return {
+    uploadedCount: validated.allMedia.length,
+    imagesCount: validated.images.length,
+    videosCount: 0,
+    hasVideo: false,
+    sawProgressBar: false,
+  };
+}
+
+/**
+ * Wait until Facebook finishes processing the uploaded video inside the composer modal,
+ * preview/upload indicator is confirmed, and the Post button remains enabled across two checks.
+ */
+async function waitForVideoPostReady(
+  modal: Locator,
+  logPrefix: string,
+  sawProgressBarInitially: boolean,
+  timeoutMs = VIDEO_UPLOAD_READY_TIMEOUT_MS
+): Promise<void> {
+  const startedAt = Date.now();
+  const deadline = startedAt + timeoutMs;
+  let lastLogAt = startedAt;
+  let sawProgressBar = sawProgressBarInitially;
+  let consecutiveReady = 0;
+
+  console.log(
+    `${logPrefix} Memastikan video siap diposting & tombol Post aktif (timeout ${Math.round(timeoutMs / 1_000)} detik)...`
+  );
+
+  while (true) {
+    if (!(await modal.isVisible().catch(() => false))) {
+      throw new Error('Modal composer tertutup secara tak terduga saat menunggu kesiapan video.');
+    }
+
+    const uploading = await hasVisibleProgressBar(modal);
+    if (uploading) {
+      sawProgressBar = true;
+      consecutiveReady = 0;
+    } else {
+      const previewReady = (await hasVisibleVideoPreview(modal)) || sawProgressBar;
+      const postBtn = await findPostButtonFast(modal);
+      const postEnabled = postBtn ? await isButtonCurrentlyEnabled(postBtn) : false;
+
+      if (previewReady && postEnabled) {
+        consecutiveReady++;
+        if (consecutiveReady >= 2) {
+          const elapsedSec = ((Date.now() - startedAt) / 1_000).toFixed(1);
+          console.log(
+            `${logPrefix} Video siap diposting & tombol Post aktif (selesai dalam ${elapsedSec}s).`
+          );
+          return;
+        }
+        await sleep(1_500);
+        continue;
+      }
+      consecutiveReady = 0;
+    }
+
+    const now = Date.now();
+    if (now >= deadline) {
+      const previewState = await hasVisibleVideoPreview(modal);
+      const progressState = await hasVisibleProgressBar(modal);
+      const postBtn = await findPostButtonFast(modal);
+      const postEnabled = postBtn ? await isButtonCurrentlyEnabled(postBtn) : false;
+      throw new Error(
+        `Timeout ${Math.round(timeoutMs / 1_000)} detik menunggu upload video siap diposting ` +
+          `(preview=${previewState}, uploading=${progressState}, postEnabled=${postEnabled}).`
+      );
+    }
+
+    if (now - lastLogAt >= 10_000) {
+      const elapsedSec = Math.round((now - startedAt) / 1_000);
+      console.log(
+        `${logPrefix} Menunggu video selesai diproses & tombol Post aktif... (${elapsedSec}s)`
+      );
+      lastLogAt = now;
+    }
+
+    await sleep(1_000);
+  }
 }
 
 /**
@@ -618,7 +1218,11 @@ async function navigateWithBlankRecovery(
     timeout: 45_000,
   });
   await page.bringToFront().catch(() => {});
-  await sleep(4_000);
+  await page
+    .waitForFunction(() => (document.body?.innerText ?? '').trim().length >= 40, {
+      timeout: 4_000,
+    })
+    .catch(() => {});
 
   const initialCheck = await isPageStuckBlank(page);
   if (initialCheck.stuck) {
@@ -648,7 +1252,7 @@ async function navigateWithBlankRecovery(
       );
     }
   } else if (waitForGroupContent) {
-    await page.waitForLoadState('load', { timeout: 10_000 }).catch(() => {});
+    await page.waitForLoadState('load', { timeout: 4_000 }).catch(() => {});
   }
 }
 
@@ -935,6 +1539,313 @@ async function dismissMembershipQuestionDialog(page: Page, logPrefix: string): P
 }
 
 /**
+ * Safely close a `Tinjauan Peserta` / membership review modal and any discard confirmation dialog.
+ */
+async function closeParticipantReviewDialog(page: Page, dialog: Locator): Promise<void> {
+  const closeAriaCandidates = dialog.locator('[aria-label*="Tutup" i], [aria-label*="Close" i]');
+  const closeAriaCount = Math.min(await closeAriaCandidates.count().catch(() => 0), 5);
+  let closedViaButton = false;
+
+  for (let i = 0; i < closeAriaCount; i++) {
+    const closeBtn = closeAriaCandidates.nth(i);
+    if (await closeBtn.isVisible().catch(() => false)) {
+      await closeBtn.click().catch(() => {});
+      await sleep(400);
+      closedViaButton = true;
+      break;
+    }
+  }
+
+  if (!closedViaButton) {
+    const roleCloseBtn = dialog
+      .getByRole('button', { name: /^(tutup|close|batal|cancel|x|×)$/i })
+      .first();
+    if (await roleCloseBtn.isVisible().catch(() => false)) {
+      await roleCloseBtn.click().catch(() => {});
+      await sleep(400);
+    }
+  }
+
+  if (await dialog.isVisible().catch(() => false)) {
+    await page.keyboard.press('Escape').catch(() => {});
+    await sleep(400);
+  }
+
+  const remainingDialogs = page.locator('div[role="dialog"]');
+  const remainingCount = Math.min(await remainingDialogs.count().catch(() => 0), 10);
+  for (let i = 0; i < remainingCount; i++) {
+    const secondaryDialog = remainingDialogs.nth(i);
+    if (!(await secondaryDialog.isVisible().catch(() => false))) {
+      continue;
+    }
+    const isRelevantDialog = await secondaryDialog
+      .evaluate((el) => {
+        if (
+          el.querySelector(
+            'textarea, input[type="text"], input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"]'
+          )
+        ) {
+          return true;
+        }
+        const text = ((el as HTMLElement).innerText || el.textContent || '').toLowerCase();
+        return /tinjauan peserta|participant|aturan|rules|keluar|leave|discard|buang/i.test(text);
+      })
+      .catch(() => false);
+
+    if (!isRelevantDialog) {
+      continue;
+    }
+
+    const exitButton = secondaryDialog
+      .getByRole('button', { name: /^(keluar|leave|exit|buang|discard|tutup|close)$/i })
+      .first();
+    if (await exitButton.isVisible().catch(() => false)) {
+      await exitButton.click().catch(() => {});
+    } else {
+      await page.keyboard.press('Escape').catch(() => {});
+    }
+    await sleep(300);
+    break;
+  }
+}
+
+/**
+ * Detect and handle Facebook's `Tinjauan Peserta` / `Aturan Grup` modal when it appears after
+ * joining a group or before opening the composer: check the group rules agreement checkbox and
+ * click `Kirim` when enabled; if `Kirim` stays disabled (manual admin questions required), close
+ * the modal safely and return `blocked: true` so the job is marked `restricted`.
+ */
+async function handleParticipantReviewModal(
+  page: Page,
+  logPrefix: string
+): Promise<ParticipantReviewModalResult> {
+  const dialogs = page.locator('div[role="dialog"]');
+  const dialogCount = Math.min(await dialogs.count().catch(() => 0), 10);
+
+  let targetDialog: Locator | null = null;
+
+  for (let i = 0; i < dialogCount; i++) {
+    const dialog = dialogs.nth(i);
+    if (!(await dialog.isVisible().catch(() => false))) {
+      continue;
+    }
+
+    const isReviewModal = await dialog
+      .evaluate((el) => {
+        const normalize = (value: string): string =>
+          value.replace(/\s+/g, ' ').trim().toLowerCase();
+        const headingEls = el.querySelectorAll('h1, h2, h3, [role="heading"]');
+        const headingText = Array.from(headingEls)
+          .map((h) => normalize((h as HTMLElement).innerText || h.textContent || ''))
+          .filter(Boolean)
+          .join(' ');
+        const fullText = normalize((el as HTMLElement).innerText || el.textContent || '');
+
+        const reviewHeadingRegex =
+          /tinjauan peserta|participant (approval|review)|persetujuan peserta|aturan grup|group rules|aturan dari admin|rules from the admins|pertanyaan keanggotaan|membership questions/i;
+        const composerHeadingRegex =
+          /^(buat postingan|create post|buat postingan publik|create public post)$/i;
+        const hasReviewKeyword =
+          /tinjauan peserta|participant (approval|review)|persetujuan peserta/i.test(fullText);
+
+        if (composerHeadingRegex.test(headingText) && !hasReviewKeyword) {
+          return false;
+        }
+
+        if (reviewHeadingRegex.test(headingText)) {
+          return true;
+        }
+
+        const reviewBodyRegex =
+          /tinjauan peserta|participant (approval|review)|persetujuan peserta|saya menyetujui aturan grup|i agree to the group rules|setujui aturan grup|agree to the group rules|aturan dari admin|rules from the admins/i;
+        if (!reviewBodyRegex.test(fullText)) {
+          return false;
+        }
+
+        const hasInteractiveControls = Boolean(
+          el.querySelector(
+            'input[type="checkbox"], [role="checkbox"], input[type="radio"], [role="radio"], textarea, input[type="text"]'
+          )
+        );
+        if (hasInteractiveControls) {
+          return true;
+        }
+
+        const buttons = Array.from(el.querySelectorAll('button, div[role="button"]'));
+        return buttons.some((btn) =>
+          /^(kirim|submit)$/i.test(normalize((btn as HTMLElement).innerText || btn.textContent || ''))
+        );
+      })
+      .catch(() => false);
+
+    if (isReviewModal) {
+      targetDialog = dialog;
+      break;
+    }
+  }
+
+  if (!targetDialog) {
+    return { handled: false, blocked: false };
+  }
+
+  console.log(
+    `${logPrefix} Modal Tinjauan Peserta / Aturan Grup terdeteksi. Mencoba menyetujui aturan grup...`
+  );
+
+  // Scroll scrollable containers inside the modal so rules checkboxes and Kirim button are reachable.
+  await targetDialog
+    .evaluate((el) => {
+      const candidates = [el, ...Array.from(el.querySelectorAll('*'))];
+      for (const node of candidates) {
+        const htmlEl = node as HTMLElement;
+        if (htmlEl.scrollHeight > htmlEl.clientHeight + 20) {
+          htmlEl.scrollTop = htmlEl.scrollHeight;
+        }
+      }
+    })
+    .catch(() => {});
+  await sleep(300);
+
+  const checkboxes = targetDialog.locator('input[type="checkbox"], [role="checkbox"]');
+  const checkboxCount = Math.min(await checkboxes.count().catch(() => 0), 10);
+
+  const hasNonRulesInputs = await targetDialog
+    .evaluate((el) =>
+      Boolean(
+        el.querySelector('textarea, input[type="text"], input[type="radio"], [role="radio"]')
+      )
+    )
+    .catch(() => false);
+
+  const agreementLabel = targetDialog
+    .locator('label, span, div')
+    .filter({
+      hasText:
+        /saya menyetujui aturan grup|setujui aturan grup|i agree to the group rules|agree to the group rules/i,
+    })
+    .last();
+
+  for (let i = 0; i < checkboxCount; i++) {
+    const checkbox = checkboxes.nth(i);
+    const meta = await checkbox
+      .evaluate(
+        (el, ctx) => {
+          const aria = (el.getAttribute('aria-label') || '').trim();
+          const name = (el.getAttribute('name') || '').trim();
+          let containerText = '';
+          let curr: HTMLElement | null = el.parentElement;
+          for (let step = 0; step < 4 && curr; step++) {
+            const text = (curr.innerText || curr.textContent || '').replace(/\s+/g, ' ').trim();
+            if (text) {
+              containerText = text;
+            }
+            if (curr.getAttribute('role') === 'dialog') {
+              break;
+            }
+            curr = curr.parentElement;
+          }
+          const combined = `${aria} ${name} ${containerText}`.toLowerCase();
+          const isRules =
+            /setuju|menyetujui|agree|aturan|rules/i.test(combined) ||
+            (ctx.total === 1 && !ctx.hasOtherInputs && /aturan|rules|setuju|agree/i.test(containerText));
+          const checked =
+            el instanceof HTMLInputElement
+              ? el.checked
+              : el.getAttribute('aria-checked') === 'true';
+          return { isRules, checked };
+        },
+        { total: checkboxCount, hasOtherInputs: hasNonRulesInputs }
+      )
+      .catch(() => ({ isRules: false, checked: false }));
+
+    if (!meta.isRules || meta.checked) {
+      continue;
+    }
+
+    await checkbox.scrollIntoViewIfNeeded().catch(() => {});
+    try {
+      await checkbox.click({ timeout: 3_000 });
+    } catch {
+      await checkbox.click({ force: true, timeout: 3_000 }).catch(() => {});
+    }
+    await sleep(300);
+
+    const isCheckedAfter = await checkbox
+      .evaluate((el) =>
+        el instanceof HTMLInputElement
+          ? el.checked
+          : el.getAttribute('aria-checked') === 'true'
+      )
+      .catch(() => false);
+
+    if (!isCheckedAfter && (await agreementLabel.isVisible().catch(() => false))) {
+      await agreementLabel.scrollIntoViewIfNeeded().catch(() => {});
+      await agreementLabel.click({ force: true }).catch(() => {});
+      await sleep(300);
+    }
+  }
+
+  if (checkboxCount === 0 && (await agreementLabel.isVisible().catch(() => false))) {
+    await agreementLabel.scrollIntoViewIfNeeded().catch(() => {});
+    await agreementLabel.click({ force: true }).catch(() => {});
+    await sleep(300);
+  }
+
+  const submitCandidates: Locator[] = [
+    targetDialog.getByRole('button', { name: /^(kirim|submit)$/i }).first(),
+    targetDialog
+      .locator('div[role="button"], button')
+      .filter({ hasText: /^(kirim|submit)$/i })
+      .last(),
+  ];
+
+  let submitButton: Locator | null = null;
+  for (const candidate of submitCandidates) {
+    if (await candidate.isVisible().catch(() => false)) {
+      submitButton = candidate;
+      break;
+    }
+  }
+
+  const submitEnabled = submitButton ? await waitForButtonEnabled(submitButton, 1_500) : false;
+
+  if (submitButton && submitEnabled) {
+    console.log(
+      `${logPrefix} Aturan grup disetujui, mengeklik tombol Kirim pada modal Tinjauan Peserta...`
+    );
+    await submitButton.scrollIntoViewIfNeeded().catch(() => {});
+    await submitButton.click();
+    await targetDialog.waitFor({ state: 'detached', timeout: 6_000 }).catch(() => {});
+    await sleep(1_000);
+
+    if (await targetDialog.isVisible().catch(() => false)) {
+      console.warn(
+        `${logPrefix} Modal Tinjauan Peserta tetap terbuka setelah klik Kirim (membutuhkan jawaban manual). Menutup modal secara aman...`
+      );
+      await closeParticipantReviewDialog(page, targetDialog);
+      return {
+        handled: false,
+        blocked: true,
+        reason: PARTICIPANT_REVIEW_MANUAL_REQUIRED_REASON,
+      };
+    }
+
+    console.log(`${logPrefix} Modal Tinjauan Peserta berhasil diselesaikan.`);
+    return { handled: true, blocked: false };
+  }
+
+  console.warn(
+    `${logPrefix} Tombol Kirim pada modal Tinjauan Peserta masih nonaktif (butuh jawaban pertanyaan admin manual). Menutup modal secara aman...`
+  );
+  await closeParticipantReviewDialog(page, targetDialog);
+  return {
+    handled: false,
+    blocked: true,
+    reason: PARTICIPANT_REVIEW_MANUAL_REQUIRED_REASON,
+  };
+}
+
+/**
  * Detect whether the active profile has already joined the group, is waiting for admin approval,
  * has not joined yet (exposing the Join button locator), or has no visible Join button.
  */
@@ -972,6 +1883,13 @@ async function detectGroupMembership(
     return { state: 'joined' };
   }
 
+  if (await findMarketplaceSellTrigger(page)) {
+    console.log(
+      `${logPrefix} Status keanggotaan grup: sudah bergabung (tombol jual/Marketplace terlihat).`
+    );
+    return { state: 'joined' };
+  }
+
   console.warn(`${logPrefix} Tombol gabung grup maupun indikator keanggotaan tidak ditemukan di header.`);
   return { state: 'join_button_not_found' };
 }
@@ -997,6 +1915,13 @@ async function detectPostJoinState(
 
   if (await hasVisibleGroupComposerTrigger(page)) {
     console.log(`${logPrefix} Respons setelah klik Gabung: kotak composer grup langsung muncul.`);
+    return 'joined';
+  }
+
+  if (await findMarketplaceSellTrigger(page)) {
+    console.log(
+      `${logPrefix} Respons setelah klik Gabung: tombol jual/Marketplace grup langsung muncul.`
+    );
     return 'joined';
   }
 
@@ -1245,15 +2170,231 @@ async function hasVisibleGroupComposerTrigger(page: Page): Promise<boolean> {
   return false;
 }
 
+interface MarketplaceSellTrigger {
+  locator: Locator;
+  label: string;
+  kind: 'vehicle' | 'general';
+}
+
+async function isOutsideDialogAndFeed(locator: Locator): Promise<boolean> {
+  return locator
+    .evaluate((el) => el.closest('[role="dialog"], [role="feed"]') === null)
+    .catch(() => false);
+}
+
+/**
+ * Find a visible group Marketplace composer trigger ("Tawarkan kendaraan Anda" / "Sell a vehicle"
+ * or "Jual sesuatu" / "Sell something") outside dialogs and feed cards.
+ */
+async function findMarketplaceSellTrigger(page: Page): Promise<MarketplaceSellTrigger | null> {
+  const mainCount = await page.locator('[role="main"]').count().catch(() => 0);
+  const scope = mainCount > 0 ? page.locator('[role="main"]').first() : page;
+
+  const candidates: Array<{ label: string; kind: 'vehicle' | 'general'; locator: Locator }> = [
+    {
+      label: 'role=button Tawarkan kendaraan',
+      kind: 'vehicle',
+      locator: scope.getByRole('button', {
+        name: /tawarkan kendaraan anda|tawarkan kendaraan|sell a vehicle/i,
+      }),
+    },
+    {
+      label: 'button/role=button Tawarkan kendaraan',
+      kind: 'vehicle',
+      locator: scope
+        .locator('div[role="button"], a[role="button"], button')
+        .filter({ hasText: /tawarkan kendaraan anda|tawarkan kendaraan|sell a vehicle/i }),
+    },
+    {
+      label: 'span Tawarkan kendaraan Anda',
+      kind: 'vehicle',
+      locator: scope
+        .locator('span')
+        .filter({ hasText: /^(tawarkan kendaraan anda|sell a vehicle)$/i }),
+    },
+    {
+      label: 'role=button Jual sesuatu',
+      kind: 'general',
+      locator: scope.getByRole('button', { name: /jual sesuatu|sell something/i }),
+    },
+    {
+      label: 'button/role=button Jual sesuatu',
+      kind: 'general',
+      locator: scope
+        .locator('div[role="button"], a[role="button"], button')
+        .filter({ hasText: /jual sesuatu|sell something/i }),
+    },
+    {
+      label: 'span Jual sesuatu',
+      kind: 'general',
+      locator: scope.locator('span').filter({ hasText: /^(jual sesuatu|sell something)$/i }),
+    },
+  ];
+
+  for (const candidate of candidates) {
+    const count = Math.min(await candidate.locator.count().catch(() => 0), 5);
+    for (let i = 0; i < count; i++) {
+      const item = candidate.locator.nth(i);
+      if (!(await item.isVisible().catch(() => false))) {
+        continue;
+      }
+      if (!(await isOutsideDialogAndFeed(item))) {
+        continue;
+      }
+      return { locator: item, label: candidate.label, kind: candidate.kind };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Priority 1 for Marketplace-formatted groups: try clicking "Mulai diskusi" / "Start discussion"
+ * or switching to the group's "Diskusi" / "Discussion" tab to expose the standard status composer.
+ */
+async function trySwitchToDiscussionMode(
+  page: Page,
+  logPrefix: string
+): Promise<
+  | { mode: 'standard_ready' }
+  | { mode: 'modal_open'; modal: Locator }
+  | { mode: 'restricted'; reason: string }
+  | { mode: 'none'; switchedTab: boolean }
+> {
+  const mainCount = await page.locator('[role="main"]').count().catch(() => 0);
+  const scope = mainCount > 0 ? page.locator('[role="main"]').first() : page;
+
+  const discussionButtonCandidates: Array<{ label: string; locator: Locator }> = [
+    {
+      label: 'role=button Mulai diskusi',
+      locator: scope.getByRole('button', { name: /mulai diskusi|start discussion/i }),
+    },
+    {
+      label: 'button/role=button Mulai diskusi',
+      locator: scope
+        .locator('div[role="button"], a[role="button"], button')
+        .filter({ hasText: /mulai diskusi|start discussion/i }),
+    },
+    {
+      label: 'span Mulai diskusi',
+      locator: scope.locator('span').filter({ hasText: /^(mulai diskusi|start discussion)$/i }),
+    },
+  ];
+
+  const standardModal = page
+    .locator('div[role="dialog"]')
+    .filter({ has: page.locator('div[role="textbox"][contenteditable="true"]') })
+    .first();
+
+  for (const candidate of discussionButtonCandidates) {
+    const count = Math.min(await candidate.locator.count().catch(() => 0), 5);
+    for (let i = 0; i < count; i++) {
+      const btn = candidate.locator.nth(i);
+      if (!(await btn.isVisible().catch(() => false))) {
+        continue;
+      }
+      if (!(await isOutsideDialogAndFeed(btn))) {
+        continue;
+      }
+
+      console.log(`${logPrefix} Menemukan tombol diskusi (${candidate.label}), mencoba klik...`);
+      await btn.scrollIntoViewIfNeeded().catch(() => {});
+      await btn.click({ timeout: 5_000 }).catch(() => {});
+      await sleep(1_200);
+
+      const review = await handleParticipantReviewModal(page, logPrefix);
+      if (review.blocked) {
+        return {
+          mode: 'restricted',
+          reason: review.reason ?? PARTICIPANT_REVIEW_MANUAL_REQUIRED_REASON,
+        };
+      }
+      if (review.handled) {
+        await sleep(1_000);
+        if (await standardModal.isVisible().catch(() => false)) {
+          console.log(
+            `${logPrefix} Modal composer standar terbuka setelah menyelesaikan Tinjauan Peserta.`
+          );
+          return { mode: 'modal_open', modal: standardModal };
+        }
+        await btn.scrollIntoViewIfNeeded().catch(() => {});
+        await btn.click({ timeout: 5_000 }).catch(() => {});
+        await sleep(1_200);
+      }
+
+      if (await standardModal.isVisible().catch(() => false)) {
+        console.log(`${logPrefix} Modal composer standar terbuka setelah klik "${candidate.label}".`);
+        return { mode: 'modal_open', modal: standardModal };
+      }
+
+      if (await hasVisibleGroupComposerTrigger(page)) {
+        console.log(`${logPrefix} Kotak status standar muncul setelah klik "${candidate.label}".`);
+        return { mode: 'standard_ready' };
+      }
+      break;
+    }
+  }
+
+  const tabCandidates: Array<{ label: string; locator: Locator }> = [
+    {
+      label: '[role="tab"] Diskusi/Discussion',
+      locator: page.locator('[role="tab"]').filter({ hasText: /^(diskusi|discussion)$/i }),
+    },
+    {
+      label: 'a[href*="/discussion"] text',
+      locator: page
+        .locator('a[href*="/discussion"]')
+        .filter({ hasText: /^(diskusi|discussion)$/i }),
+    },
+    {
+      label: 'a[href*="/discussion"]',
+      locator: page.locator('a[href*="/discussion"]'),
+    },
+  ];
+
+  let switchedTab = false;
+  for (const candidate of tabCandidates) {
+    const count = Math.min(await candidate.locator.count().catch(() => 0), 5);
+    for (let i = 0; i < count; i++) {
+      const tab = candidate.locator.nth(i);
+      if (!(await tab.isVisible().catch(() => false))) {
+        continue;
+      }
+      if (!(await isOutsideDialogAndFeed(tab))) {
+        continue;
+      }
+
+      console.log(`${logPrefix} Mencoba pindah ke tab Diskusi via ${candidate.label}...`);
+      await tab.scrollIntoViewIfNeeded().catch(() => {});
+      await tab.click({ timeout: 5_000 }).catch(() => {});
+      switchedTab = true;
+      await sleep(1_200);
+
+      if (await hasVisibleGroupComposerTrigger(page)) {
+        console.log(`${logPrefix} Kotak status standar muncul di tab Diskusi.`);
+        return { mode: 'standard_ready' };
+      }
+      break;
+    }
+    if (switchedTab) {
+      break;
+    }
+  }
+
+  return { mode: 'none', switchedTab };
+}
+
 async function detectGroupUnpostableOrRestricted(
   page: Page,
   logPrefix: string,
   timeoutMs = 8_000
 ): Promise<
-  { restricted: false } | { restricted: true; reason: string; source: 'text' | 'timeout' }
+  | { restricted: false; marketplaceTrigger?: MarketplaceSellTrigger }
+  | { restricted: true; reason: string; source: 'text' | 'timeout' }
 > {
   const effectiveTimeoutMs = Math.max(timeoutMs, 8_000);
-  const deadline = Date.now() + effectiveTimeoutMs;
+  const startTime = Date.now();
+  const deadline = startTime + effectiveTimeoutMs;
 
   while (true) {
     if (await hasVisibleGroupComposerTrigger(page)) {
@@ -1268,6 +2409,16 @@ async function detectGroupUnpostableOrRestricted(
       return { restricted: true, reason: textReason, source: 'text' };
     }
 
+    if (Date.now() - startTime >= 1_500) {
+      const marketplaceTrigger = await findMarketplaceSellTrigger(page);
+      if (marketplaceTrigger) {
+        console.log(
+          `${logPrefix} Terdeteksi grup format Marketplace (${marketplaceTrigger.label}).`
+        );
+        return { restricted: false, marketplaceTrigger };
+      }
+    }
+
     if (Date.now() >= deadline) {
       break;
     }
@@ -1277,6 +2428,14 @@ async function detectGroupUnpostableOrRestricted(
 
   if (await hasVisibleGroupComposerTrigger(page)) {
     return { restricted: false };
+  }
+
+  const finalMarketplaceTrigger = await findMarketplaceSellTrigger(page);
+  if (finalMarketplaceTrigger) {
+    console.log(
+      `${logPrefix} Terdeteksi grup format Marketplace (${finalMarketplaceTrigger.label}).`
+    );
+    return { restricted: false, marketplaceTrigger: finalMarketplaceTrigger };
   }
 
   const unavailable = await inspectGroupUnavailablePage(page);
@@ -1357,6 +2516,17 @@ async function autoJoinIfNotJoined(
         await sleep(1_000);
       }
 
+      const prePostStateReview = await handleParticipantReviewModal(page, logPrefix);
+      if (prePostStateReview.blocked) {
+        return {
+          action: 'return',
+          result: {
+            status: 'restricted',
+            reason: prePostStateReview.reason ?? PARTICIPANT_REVIEW_MANUAL_REQUIRED_REASON,
+          },
+        };
+      }
+
       if (await dismissMembershipQuestionDialog(page, logPrefix)) {
         return {
           action: 'return',
@@ -1383,6 +2553,18 @@ async function autoJoinIfNotJoined(
       }
 
       if (postState === 'joined') {
+        await sleep(1_000);
+        const postJoinReview = await handleParticipantReviewModal(page, logPrefix);
+        if (postJoinReview.blocked) {
+          return {
+            action: 'return',
+            result: {
+              status: 'restricted',
+              reason: postJoinReview.reason ?? PARTICIPANT_REVIEW_MANUAL_REQUIRED_REASON,
+            },
+          };
+        }
+
         const isJoined = true;
         if (isJoined && dryRun) {
           console.log(
@@ -1404,7 +2586,6 @@ async function autoJoinIfNotJoined(
         console.log(
           `${logPrefix} Akun langsung bergabung ke grup publik! Melanjutkan ke proses posting...`
         );
-        await sleep(1_000);
         return { action: 'continue_as_joined', joinedNow: true };
       }
 
@@ -1449,10 +2630,10 @@ async function autoJoinIfNotJoined(
 
 /**
  * Simulate human reading behavior on a Facebook group page before opening the composer:
- * smooth scroll down 250-650px, pause 1.5-3s, then scroll slightly back up.
+ * smooth scroll down 200-350px, brief read pause 300-500ms, then scroll slightly back up.
  */
 export async function simulateHumanGroupWarmup(page: Page, logPrefix = '[poster]'): Promise<void> {
-  const scrollDownPx = randomInt(250, 650);
+  const scrollDownPx = randomInt(200, 350);
   console.log(`${logPrefix} Simulasi baca grup: scroll turun ${scrollDownPx}px...`);
   await page
     .evaluate((distance) => {
@@ -1460,17 +2641,17 @@ export async function simulateHumanGroupWarmup(page: Page, logPrefix = '[poster]
     }, scrollDownPx)
     .catch(() => {});
 
-  const pauseMs = randomInt(1_500, 3_000);
+  const pauseMs = randomInt(300, 500);
   await sleep(pauseMs);
 
-  const scrollUpPx = randomInt(80, Math.min(240, scrollDownPx));
+  const scrollUpPx = randomInt(60, Math.min(150, scrollDownPx));
   await page
     .evaluate((distance) => {
       window.scrollBy({ top: -distance, behavior: 'smooth' });
     }, scrollUpPx)
     .catch(() => {});
 
-  await sleep(randomInt(400, 900));
+  await sleep(randomInt(150, 250));
 }
 
 const BAN_OR_RESTRICTION_PATTERNS: string[] = [
@@ -1684,6 +2865,728 @@ async function scrollToNewlySubmittedGroupPost(
   }
 }
 
+async function waitForPostSubmitConfirmation(
+  page: Page,
+  logPrefix: string,
+  maxWaitMs = 4_000
+): Promise<AccountBanCheckResult> {
+  const deadline = Date.now() + maxWaitMs;
+  await sleep(500);
+
+  const initialBanCheck = await detectAccountBanOrRestriction(page);
+  if (initialBanCheck.banned) {
+    return initialBanCheck;
+  }
+
+  const toastOrModerationLocator = page
+    .locator('[role="alert"], [role="status"]')
+    .filter({
+      hasText:
+        /postingan anda|your post|menunggu persetujuan|pending approval|terkirim|submitted|diposting|posted|sedang ditinjau|being reviewed|terima kasih|thank you/i,
+    })
+    .first();
+
+  const remainingForToast = Math.min(1_500, Math.max(0, deadline - Date.now()));
+  if (remainingForToast > 0) {
+    const alreadyVisible = await toastOrModerationLocator.isVisible().catch(() => false);
+    if (!alreadyVisible) {
+      await toastOrModerationLocator
+        .waitFor({ state: 'visible', timeout: remainingForToast })
+        .catch(() => {});
+    }
+  }
+
+  if (await toastOrModerationLocator.isVisible().catch(() => false)) {
+    const toastText = await toastOrModerationLocator
+      .evaluate((el) =>
+        ((el as HTMLElement).innerText || el.textContent || '').replace(/\s+/g, ' ').trim()
+      )
+      .catch(() => '');
+    if (toastText) {
+      console.log(
+        `${logPrefix} Konfirmasi/toast pasca-Post terdeteksi: "${toastText.slice(0, 120)}"`
+      );
+    }
+    const postToastBanCheck = await detectAccountBanOrRestriction(page);
+    if (postToastBanCheck.banned) {
+      return postToastBanCheck;
+    }
+    const briefSettle = Math.min(250, Math.max(0, deadline - Date.now()));
+    if (briefSettle > 0) {
+      await sleep(briefSettle);
+    }
+    return { banned: false };
+  }
+
+  return detectAccountBanOrRestriction(page);
+}
+
+const MARKETPLACE_MANUAL_REQUIRED_REASON =
+  'Grup format Marketplace (Tawarkan kendaraan) butuh input manual';
+
+interface ParsedVehicleListingFields {
+  year: string | null;
+  make: string;
+  model: string;
+  price: string;
+  description: string;
+}
+
+function escapeRegexLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function normalizeVehicleMake(rawMake: string): string {
+  const lower = rawMake.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (lower.startsWith('ud')) return 'UD Trucks';
+  if (lower.startsWith('mercedes')) return 'Mercedes';
+  if (lower === 'mitsubishi') return 'Mitsubishi';
+  if (lower === 'fuso') return 'Fuso';
+  if (lower === 'isuzu') return 'Isuzu';
+  if (lower === 'hino') return 'Hino';
+  return 'Hino';
+}
+
+/**
+ * Extract structured vehicle listing fields (year, make, model, price, description)
+ * from a job caption for Facebook Marketplace vehicle group forms.
+ */
+function parseVehicleListingFields(caption: string): ParsedVehicleListingFields {
+  const description = caption.trim();
+
+  const yearExplicitMatch = description.match(/\b(?:tahun|thn|th\.?)\s*(20\d{2})\b/i);
+  const yearFallbackMatch = description.match(/\b(20[0-3]\d)\b/);
+  const year = yearExplicitMatch?.[1] ?? yearFallbackMatch?.[1] ?? null;
+
+  const makeRegex = /\b(ud\s+trucks|mercedes(?:-benz)?|mitsubishi|fuso|isuzu|hino)\b/i;
+  const makeMatch = description.match(makeRegex);
+  const make = makeMatch ? normalizeVehicleMake(makeMatch[1]) : 'Hino';
+
+  const sentences = description
+    .split(/[.!?\r\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const primarySentence =
+    (makeMatch ? sentences.find((s) => makeRegex.test(s)) : undefined) ?? sentences[0] ?? '';
+
+  let rawModel = '';
+  if (primarySentence) {
+    const sentenceMakeMatch = primarySentence.match(makeRegex);
+    if (sentenceMakeMatch && sentenceMakeMatch.index !== undefined) {
+      rawModel = primarySentence.slice(sentenceMakeMatch.index + sentenceMakeMatch[0].length);
+    } else {
+      rawModel = primarySentence;
+    }
+
+    const stopMatch = rawModel.match(
+      /(?:[,;:|()]|\b(?:tahun|thn|th\.?|20\d{2}|ready|tersedia|siap|silakan|monggo|minat|wa|telp|hubungi|harga|rp|nego|index|kontak)\b)/i
+    );
+    if (stopMatch && stopMatch.index !== undefined) {
+      rawModel = rawModel.slice(0, stopMatch.index);
+    }
+    rawModel = rawModel.replace(/^[\s:,\-–—]+|[\s:,\-–—]+$/g, '').trim();
+  }
+
+  if (rawModel.length < 2) {
+    const fallbackText = (sentences[0] ?? description)
+      .replace(/\b(?:tahun|thn|th\.?)\s*20\d{2}\b/gi, '')
+      .replace(/\b20\d{2}\b/g, '')
+      .replace(/\b(?:ready|stok|unit|siap|kerja|jalan|juragan|bosku|assalamualaikum)\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .replace(/^[\s:,\-–—]+|[\s:,\-–—]+$/g, '')
+      .trim();
+    rawModel = fallbackText.slice(0, 40).trim();
+  }
+
+  const model = (rawModel || 'Truk Komersial').slice(0, 50).trim();
+
+  let price = '0';
+  const jutaMatch = description.match(
+    /(?:harga|rp\.?)\s*:?\s*(?:rp\.?\s*)?(\d+(?:[.,]\d+)?)\s*(jt|juta)\b/i
+  );
+  const miliarMatch = description.match(
+    /(?:harga|rp\.?)\s*:?\s*(?:rp\.?\s*)?(\d+(?:[.,]\d+)?)\s*(m|miliar|milyar)\b/i
+  );
+  const formattedRpMatch = description.match(/(?:rp\.?\s*)(\d{1,3}(?:[.,]\d{3}){2,})\b/i);
+  const plainPriceMatch = description.match(/\bharga\s*:?\s*(?:rp\.?\s*)?(\d{6,11})\b/i);
+
+  if (jutaMatch) {
+    const numeric = Number.parseFloat(jutaMatch[1].replace(',', '.'));
+    if (Number.isFinite(numeric) && numeric > 0) {
+      price = String(Math.round(numeric * 1_000_000));
+    }
+  } else if (miliarMatch) {
+    const numeric = Number.parseFloat(miliarMatch[1].replace(',', '.'));
+    if (Number.isFinite(numeric) && numeric > 0) {
+      price = String(Math.round(numeric * 1_000_000_000));
+    }
+  } else if (formattedRpMatch) {
+    const digits = formattedRpMatch[1].replace(/[.,]/g, '');
+    if (digits) {
+      price = digits;
+    }
+  } else if (plainPriceMatch) {
+    price = plainPriceMatch[1];
+  }
+
+  return { year, make, model, price, description };
+}
+
+async function closeMarketplaceModalSafely(page: Page, logPrefix: string): Promise<void> {
+  console.log(`${logPrefix} Menutup modal Marketplace dengan Escape...`);
+  await page.keyboard.press('Escape').catch(() => {});
+  await sleep(400);
+
+  const dialogs = page.locator('div[role="dialog"]');
+  const count = Math.min(await dialogs.count().catch(() => 0), 6);
+  for (let i = 0; i < count; i++) {
+    const dialog = dialogs.nth(i);
+    if (!(await dialog.isVisible().catch(() => false))) {
+      continue;
+    }
+    const discardBtn = dialog
+      .getByRole('button', { name: /^(buang|keluar|leave|discard|tutup|close)$/i })
+      .first();
+    if (await discardBtn.isVisible().catch(() => false)) {
+      await discardBtn.click().catch(() => {});
+      await sleep(300);
+      break;
+    }
+  }
+}
+
+async function selectMarketplaceDropdown(
+  page: Page,
+  modal: Locator,
+  labelRegex: RegExp,
+  optionPatterns: RegExp[],
+  logPrefix: string,
+  fieldName: string
+): Promise<boolean> {
+  const triggerCandidates: Locator[] = [
+    modal.getByRole('combobox', { name: labelRegex }).first(),
+    modal.locator('label').filter({ hasText: labelRegex }).first(),
+    modal.getByRole('button', { name: labelRegex }).first(),
+  ];
+
+  let activeTrigger: Locator | null = null;
+  for (const candidate of triggerCandidates) {
+    if (await candidate.isVisible().catch(() => false)) {
+      activeTrigger = candidate;
+      break;
+    }
+  }
+
+  if (!activeTrigger) {
+    console.warn(`${logPrefix} Dropdown "${fieldName}" tidak ditemukan di modal Marketplace.`);
+    return false;
+  }
+
+  await activeTrigger.scrollIntoViewIfNeeded().catch(() => {});
+  await activeTrigger.click().catch(() => {});
+  await sleep(500);
+
+  const optionLocator = page.locator(
+    '[role="option"], [role="menuitem"], [role="menuitemradio"]'
+  );
+  const optionCount = Math.min(await optionLocator.count().catch(() => 0), 150);
+
+  for (const pattern of optionPatterns) {
+    for (let i = 0; i < optionCount; i++) {
+      const option = optionLocator.nth(i);
+      if (!(await option.isVisible().catch(() => false))) {
+        continue;
+      }
+      const optionText = await option
+        .evaluate((el) => ((el as HTMLElement).innerText || el.textContent || '').trim())
+        .catch(() => '');
+      if (!optionText || !pattern.test(optionText)) {
+        continue;
+      }
+      await option.scrollIntoViewIfNeeded().catch(() => {});
+      await option.click().catch(() => {});
+      await sleep(350);
+      console.log(`${logPrefix} Dropdown "${fieldName}" dipilih: "${optionText}".`);
+      return true;
+    }
+  }
+
+  const listboxOpen = await page
+    .locator('[role="listbox"]')
+    .first()
+    .isVisible()
+    .catch(() => false);
+  if (listboxOpen) {
+    await activeTrigger.click().catch(() => {});
+    await sleep(200);
+  }
+
+  console.warn(`${logPrefix} Tidak ada opsi cocok untuk dropdown "${fieldName}".`);
+  return false;
+}
+
+async function fillMarketplaceInput(
+  page: Page,
+  modal: Locator,
+  labelRegex: RegExp,
+  value: string,
+  logPrefix: string,
+  fieldName: string,
+  allowDropdownFallback = false
+): Promise<boolean> {
+  if (!value) {
+    return false;
+  }
+
+  const inputCandidates: Locator[] = [
+    modal.locator('label').filter({ hasText: labelRegex }).locator('input, textarea').first(),
+    modal.getByLabel(labelRegex).first(),
+  ];
+
+  let targetInput: Locator | null = null;
+  for (const candidate of inputCandidates) {
+    if (!(await candidate.isVisible().catch(() => false))) {
+      continue;
+    }
+    const tagName = await candidate
+      .evaluate((el) => el.tagName.toUpperCase())
+      .catch(() => '');
+    if (tagName === 'INPUT' || tagName === 'TEXTAREA') {
+      targetInput = candidate;
+      break;
+    }
+    const nested = candidate.locator('input, textarea').first();
+    if (await nested.isVisible().catch(() => false)) {
+      targetInput = nested;
+      break;
+    }
+  }
+
+  if (!targetInput) {
+    const allInputs = modal.locator('input, textarea');
+    const totalInputs = Math.min(await allInputs.count().catch(() => 0), 30);
+    for (let i = 0; i < totalInputs; i++) {
+      const inp = allInputs.nth(i);
+      if (!(await inp.isVisible().catch(() => false))) {
+        continue;
+      }
+      const attrs = await inp
+        .evaluate((el) => `${el.getAttribute('aria-label') || ''} ${el.getAttribute('placeholder') || ''}`)
+        .catch(() => '');
+      if (labelRegex.test(attrs)) {
+        targetInput = inp;
+        break;
+      }
+    }
+  }
+
+  if (targetInput) {
+    await targetInput.scrollIntoViewIfNeeded().catch(() => {});
+    await targetInput.click().catch(() => {});
+    await targetInput.fill(value).catch(() => {});
+    await sleep(250);
+
+    if (allowDropdownFallback) {
+      const escaped = escapeRegexLiteral(value);
+      const exactRe = new RegExp(`^${escaped}$`, 'i');
+      const partialRe = new RegExp(escaped, 'i');
+      const suggestions = page.locator('[role="option"]');
+      const sugCount = Math.min(await suggestions.count().catch(() => 0), 20);
+      for (const pat of [exactRe, partialRe]) {
+        let matchedSuggestion = false;
+        for (let i = 0; i < sugCount; i++) {
+          const sug = suggestions.nth(i);
+          if (!(await sug.isVisible().catch(() => false))) {
+            continue;
+          }
+          const txt = await sug
+            .evaluate((el) => ((el as HTMLElement).innerText || el.textContent || '').trim())
+            .catch(() => '');
+          if (txt && pat.test(txt)) {
+            await sug.click().catch(() => {});
+            await sleep(250);
+            matchedSuggestion = true;
+            break;
+          }
+        }
+        if (matchedSuggestion) {
+          break;
+        }
+      }
+    }
+
+    console.log(`${logPrefix} Kolom "${fieldName}" diisi: "${value}".`);
+    return true;
+  }
+
+  if (allowDropdownFallback) {
+    const escaped = escapeRegexLiteral(value);
+    return selectMarketplaceDropdown(
+      page,
+      modal,
+      labelRegex,
+      [new RegExp(`^${escaped}$`, 'i'), new RegExp(escaped, 'i'), /lainnya|other/i],
+      logPrefix,
+      fieldName
+    );
+  }
+
+  console.warn(`${logPrefix} Kolom input "${fieldName}" tidak ditemukan di modal Marketplace.`);
+  return false;
+}
+
+async function fillMarketplaceDescription(
+  page: Page,
+  modal: Locator,
+  caption: string,
+  logPrefix: string
+): Promise<boolean> {
+  const descRegex = /keterangan|deskripsi|description/i;
+  const candidates: Locator[] = [
+    modal
+      .locator('label')
+      .filter({ hasText: descRegex })
+      .locator('textarea, div[role="textbox"][contenteditable="true"]')
+      .first(),
+    modal.getByLabel(descRegex).first(),
+    modal.locator('div[role="textbox"][contenteditable="true"]').last(),
+    modal.locator('textarea').last(),
+  ];
+
+  for (const candidate of candidates) {
+    if (!(await candidate.isVisible().catch(() => false))) {
+      continue;
+    }
+
+    const isField = await candidate
+      .evaluate(
+        (el) =>
+          el.tagName === 'TEXTAREA' ||
+          el.tagName === 'INPUT' ||
+          el.getAttribute('role') === 'textbox'
+      )
+      .catch(() => false);
+    const target = isField
+      ? candidate
+      : candidate.locator('textarea, div[role="textbox"][contenteditable="true"]').first();
+
+    if (!(await target.isVisible().catch(() => false))) {
+      continue;
+    }
+
+    await fillComposerTextFast(page, target, caption);
+    const current = await readComposerText(target);
+    if (!current) {
+      await target.fill(caption).catch(() => {});
+    }
+    console.log(`${logPrefix} Keterangan/Description Marketplace berhasil diisi.`);
+    return true;
+  }
+
+  console.warn(`${logPrefix} Kolom Keterangan/Description tidak ditemukan di modal Marketplace.`);
+  return false;
+}
+
+/**
+ * Priority 2 for Marketplace-formatted groups: open the "Tawarkan kendaraan Anda" / "Sell a vehicle"
+ * modal, auto-fill all vehicle listing fields, upload photos, and publish unless manual input is required.
+ */
+async function postToMarketplaceVehicleModal(
+  page: Page,
+  vehicleTrigger: Locator,
+  options: PostToGroupOptions,
+  artifactTag: string,
+  logPrefix: string,
+  emitStep: (step: PostStepKey, label: string, stepIndex: number, detail?: string) => void,
+  joinedNow: boolean
+): Promise<PostToGroupResult> {
+  emitStep('open_composer', 'Membuka form Marketplace (Tawarkan kendaraan)', 5);
+  await vehicleTrigger.scrollIntoViewIfNeeded().catch(() => {});
+  await vehicleTrigger.click();
+
+  const vehicleDialog = page
+    .locator('div[role="dialog"]')
+    .filter({
+      has: page.locator('input[type="file"]'),
+    })
+    .first();
+  const namedDialog = page
+    .locator('div[role="dialog"]')
+    .filter({
+      hasText: /tawarkan kendaraan|sell a vehicle|jenis kendaraan|vehicle type|harga|price/i,
+    })
+    .first();
+  const anyDialog = page.locator('div[role="dialog"]').last();
+
+  await Promise.race([
+    vehicleDialog.waitFor({ state: 'visible', timeout: 12_000 }),
+    namedDialog.waitFor({ state: 'visible', timeout: 12_000 }),
+    anyDialog.waitFor({ state: 'visible', timeout: 12_000 }),
+  ]).catch(() => {});
+
+  const vehicleReview = await handleParticipantReviewModal(page, logPrefix);
+  if (vehicleReview.blocked) {
+    return {
+      status: 'restricted',
+      reason: vehicleReview.reason ?? PARTICIPANT_REVIEW_MANUAL_REQUIRED_REASON,
+    };
+  }
+  if (vehicleReview.handled) {
+    await sleep(1_000);
+    await vehicleTrigger.scrollIntoViewIfNeeded().catch(() => {});
+    await vehicleTrigger.click().catch(() => {});
+    await Promise.race([
+      vehicleDialog.waitFor({ state: 'visible', timeout: 12_000 }),
+      namedDialog.waitFor({ state: 'visible', timeout: 12_000 }),
+      anyDialog.waitFor({ state: 'visible', timeout: 12_000 }),
+    ]).catch(() => {});
+  }
+
+  let modal: Locator | null = null;
+  for (const candidate of [vehicleDialog, namedDialog, anyDialog]) {
+    if (await candidate.isVisible().catch(() => false)) {
+      modal = candidate;
+      break;
+    }
+  }
+
+  if (!modal) {
+    console.warn(`${logPrefix} Modal form "Tawarkan kendaraan Anda" tidak muncul setelah diklik.`);
+    return { status: 'restricted', reason: MARKETPLACE_MANUAL_REQUIRED_REASON };
+  }
+
+  await sleep(1_000);
+  console.log(`${logPrefix} Modal form Marketplace kendaraan terbuka.`);
+
+  emitStep('upload_images', 'Mengunggah media unit ke form Marketplace', 6, options.imagesDir);
+  const uploadResult = await uploadMediaToComposer(
+    page,
+    modal,
+    { imagesDir: options.imagesDir, expectMedia: options.expectMedia, jobId: options.jobId },
+    logPrefix
+  );
+  const uploadedImagesCount = uploadResult.uploadedCount;
+
+  emitStep('fill_caption', 'Mengisi detail kendaraan & keterangan Marketplace', 7);
+  const parsed = parseVehicleListingFields(options.caption);
+  console.log(
+    `${logPrefix} Hasil ekstraksi kendaraan: jenis=Truk/Komersial, tahun=${parsed.year ?? '-'}, merek=${parsed.make}, model="${parsed.model}", harga=${parsed.price}.`
+  );
+
+  await selectMarketplaceDropdown(
+    page,
+    modal,
+    /jenis kendaraan|vehicle type/i,
+    [/truk|truck|komersial|commercial/i, /lainnya|other/i],
+    logPrefix,
+    'Jenis kendaraan'
+  );
+  await sleep(700);
+
+  if (parsed.year) {
+    const yearSelected = await selectMarketplaceDropdown(
+      page,
+      modal,
+      /\btahun\b|\byear\b/i,
+      [new RegExp(`^${parsed.year}$`), new RegExp(`\\b${parsed.year}\\b`)],
+      logPrefix,
+      'Tahun'
+    );
+    if (!yearSelected) {
+      await fillMarketplaceInput(page, modal, /\btahun\b|\byear\b/i, parsed.year, logPrefix, 'Tahun');
+    }
+  }
+
+  await fillMarketplaceInput(page, modal, /\bmerek\b|\bmake\b/i, parsed.make, logPrefix, 'Merek', true);
+  await fillMarketplaceInput(page, modal, /\bmodel\b/i, parsed.model, logPrefix, 'Model', true);
+  await fillMarketplaceInput(
+    page,
+    modal,
+    /\bharga\b|\bprice\b/i,
+    parsed.price,
+    logPrefix,
+    'Harga',
+    false
+  );
+  await fillMarketplaceDescription(page, modal, options.caption, logPrefix);
+
+  emitStep('capture_before', 'Mengambil screenshot sebelum terbitkan listing', 8);
+  await sleep(350);
+  const beforeScreenshotPath = path.join(
+    config.paths.screenshotsDir,
+    `before-post-${artifactTag}-${formatTimestamp()}.png`
+  );
+  await page.screenshot({ path: beforeScreenshotPath });
+  console.log(`${logPrefix} Screenshot sebelum Terbitkan disimpan: ${beforeScreenshotPath}`);
+
+  emitStep(
+    'submit_post',
+    options.dryRun
+      ? 'Simulasi DRY_RUN Marketplace (menahan modal)'
+      : 'Mengirim listing Marketplace',
+    9
+  );
+
+  const getActiveDialog = async (): Promise<Locator> => {
+    if (await modal.isVisible().catch(() => false)) {
+      return modal;
+    }
+    return page.locator('div[role="dialog"]').last();
+  };
+
+  if (options.dryRun) {
+    const activeDialog = await getActiveDialog();
+    const nextBtn = activeDialog.getByRole('button', { name: /^(selanjutnya|next)$/i }).last();
+    const publishBtn = activeDialog
+      .getByRole('button', { name: /^(terbitkan|post|posting|publish|kirim)$/i })
+      .last();
+
+    const targetBtn = (await nextBtn.isVisible().catch(() => false))
+      ? nextBtn
+      : (await publishBtn.isVisible().catch(() => false))
+        ? publishBtn
+        : null;
+
+    if (!targetBtn || !(await waitForButtonEnabled(targetBtn, uploadResult.hasVideo ? 60_000 : 1_500))) {
+      await closeMarketplaceModalSafely(page, logPrefix);
+      return { status: 'restricted', reason: MARKETPLACE_MANUAL_REQUIRED_REASON };
+    }
+
+    console.log(
+      `${logPrefix} Mode DRY_RUN=true aktif. Menahan modal Marketplace 4 detik untuk inspeksi...`
+    );
+    await sleep(4_000);
+    return {
+      status: 'posted',
+      dryRun: true,
+      postedAt: new Date().toISOString(),
+      beforeScreenshotPath,
+      uploadedImagesCount,
+      ...(joinedNow ? { joinedNow: true } : {}),
+    };
+  }
+
+  for (let stepIdx = 0; stepIdx < 2; stepIdx++) {
+    const activeDialog = await getActiveDialog();
+    const publishBtn = activeDialog
+      .getByRole('button', { name: /^(terbitkan|post|posting|publish|kirim)$/i })
+      .last();
+    if (await publishBtn.isVisible().catch(() => false)) {
+      break;
+    }
+
+    const nextBtn = activeDialog.getByRole('button', { name: /^(selanjutnya|next)$/i }).last();
+    if (!(await nextBtn.isVisible().catch(() => false))) {
+      break;
+    }
+
+    if (!(await waitForButtonEnabled(nextBtn, uploadResult.hasVideo ? 60_000 : 2_000))) {
+      console.warn(`${logPrefix} Tombol "Selanjutnya/Next" tetap nonaktif pada form Marketplace.`);
+      await closeMarketplaceModalSafely(page, logPrefix);
+      return { status: 'restricted', reason: MARKETPLACE_MANUAL_REQUIRED_REASON };
+    }
+
+    console.log(`${logPrefix} Mengeklik tombol "Selanjutnya/Next" Marketplace...`);
+    await nextBtn.click();
+    await sleep(1_500);
+  }
+
+  const finalDialog = await getActiveDialog();
+  const publishBtn = finalDialog
+    .getByRole('button', { name: /^(terbitkan|post|posting|publish|kirim)$/i })
+    .last();
+
+  if (
+    !(await publishBtn.isVisible().catch(() => false)) ||
+    !(await waitForButtonEnabled(publishBtn, uploadResult.hasVideo ? 60_000 : 2_500))
+  ) {
+    console.warn(
+      `${logPrefix} Tombol Terbitkan/Post tidak tersedia atau tetap nonaktif pada form Marketplace.`
+    );
+    await closeMarketplaceModalSafely(page, logPrefix);
+    return { status: 'restricted', reason: MARKETPLACE_MANUAL_REQUIRED_REASON };
+  }
+
+  console.log(`${logPrefix} Mengeklik tombol Terbitkan/Post Marketplace...`);
+  await publishBtn.click();
+
+  let detachedEarly = false;
+  try {
+    await finalDialog.waitFor({ state: 'detached', timeout: 2_500 });
+    detachedEarly = true;
+  } catch {
+    const immediateBanCheck = await detectAccountBanOrRestriction(page);
+    if (immediateBanCheck.banned) {
+      const screenshotPath = await captureBanScreenshot(page, artifactTag);
+      return {
+        status: 'account_banned',
+        reason: immediateBanCheck.reason ?? 'Akun terkena pembatasan/banned setelah klik Terbitkan',
+        screenshotPath,
+      };
+    }
+  }
+
+  if (!detachedEarly) {
+    try {
+      await finalDialog.waitFor({
+        state: 'detached',
+        timeout: uploadResult.hasVideo
+          ? VIDEO_POST_DETACH_REMAINING_TIMEOUT_MS
+          : IMAGE_POST_DETACH_REMAINING_TIMEOUT_MS,
+      });
+    } catch {
+      const timeoutBanCheck = await detectAccountBanOrRestriction(page);
+      if (timeoutBanCheck.banned) {
+        const screenshotPath = await captureBanScreenshot(page, artifactTag);
+        return {
+          status: 'account_banned',
+          reason:
+            timeoutBanCheck.reason ?? 'Akun terkena pembatasan/banned saat mengirim listing Marketplace',
+          screenshotPath,
+        };
+      }
+
+      console.warn(
+        `${logPrefix} Modal Marketplace belum tertutup setelah klik Terbitkan (butuh input wajib khusus).`
+      );
+      await closeMarketplaceModalSafely(page, logPrefix);
+      return { status: 'restricted', reason: MARKETPLACE_MANUAL_REQUIRED_REASON };
+    }
+  }
+
+  const postDetachBanCheck = await waitForPostSubmitConfirmation(page, logPrefix, 4_000);
+  if (postDetachBanCheck.banned) {
+    const screenshotPath = await captureBanScreenshot(page, artifactTag);
+    return {
+      status: 'account_banned',
+      reason: postDetachBanCheck.reason ?? 'Akun terkena pembatasan/banned setelah terbitkan listing',
+      screenshotPath,
+    };
+  }
+
+  emitStep('capture_after', 'Mengambil screenshot bukti setelah terbitkan listing', 10);
+  await scrollToNewlySubmittedGroupPost(page, options.caption, logPrefix);
+  await sleep(250);
+  const afterScreenshotPath = path.join(
+    config.paths.screenshotsDir,
+    `after-post-${artifactTag}-${formatTimestamp()}.png`
+  );
+  await page.screenshot({ path: afterScreenshotPath, fullPage: false });
+  console.log(`${logPrefix} Screenshot bukti setelah Terbitkan disimpan: ${afterScreenshotPath}`);
+  console.log(`${logPrefix} Posting Marketplace grup selesai!`);
+
+  return {
+    status: 'posted',
+    dryRun: false,
+    postedAt: new Date().toISOString(),
+    beforeScreenshotPath,
+    afterScreenshotPath,
+    uploadedImagesCount,
+    ...(joinedNow ? { joinedNow: true } : {}),
+  };
+}
+
 /**
  * Verify Facebook session, open a target group's composer, upload images, type caption,
  * capture screenshots, and submit the post unless dryRun is enabled.
@@ -1700,6 +3603,11 @@ export async function postToFacebookGroup(
 
   const logPrefix = options.logPrefix ?? `[poster][${options.profileName}]`;
   const artifactTag = buildArtifactTag(options.profileName, options.jobId);
+  const prevalidatedMedia = validateJobMediaOrThrow({
+    imagesDir: options.imagesDir,
+    expectMedia: options.expectMedia,
+    jobId: options.jobId,
+  });
   const totalSteps = options.dryRun ? 9 : 10;
   const emitStep = (step: PostStepKey, label: string, stepIndex: number, detail?: string) => {
     options.onStep?.({ step, label, stepIndex, totalSteps, detail });
@@ -1708,29 +3616,64 @@ export async function postToFacebookGroup(
   try {
     await closeStrayTabs(context, page);
 
-    // Step A: Verify active Facebook session
-    emitStep('check_session', 'Memeriksa sesi login Facebook', 1);
-    console.log(`${logPrefix} Memeriksa status login di https://www.facebook.com/ ...`);
-    await navigateWithBlankRecovery(page, 'https://www.facebook.com/', logPrefix, false);
-    const homeBanCheck = await detectAccountBanOrRestriction(page);
-    if (homeBanCheck.banned) {
-      const screenshotPath = await captureBanScreenshot(page, artifactTag);
-      return {
-        status: 'account_banned',
-        reason: homeBanCheck.reason ?? 'Akun terkena checkpoint atau sesi logout',
-        screenshotPath,
-      };
+    const runInitialSessionVerification = async (): Promise<PostToGroupAccountBannedResult | null> => {
+      emitStep('check_session', 'Memeriksa sesi login Facebook', 1);
+      console.log(`${logPrefix} Memeriksa status login di https://www.facebook.com/ ...`);
+      await navigateWithBlankRecovery(page, 'https://www.facebook.com/', logPrefix, false);
+      const homeBanCheck = await detectAccountBanOrRestriction(page);
+      if (homeBanCheck.banned) {
+        const screenshotPath = await captureBanScreenshot(page, artifactTag);
+        return {
+          status: 'account_banned',
+          reason: homeBanCheck.reason ?? 'Akun terkena checkpoint atau sesi logout',
+          screenshotPath,
+        };
+      }
+      await assertAuthenticated(context, page, options.profileName, artifactTag);
+      console.log(`${logPrefix} Session login valid.`);
+      options.onSessionVerified?.();
+      return null;
+    };
+
+    // Step A: Verify active Facebook session (once per shift unless redirected to login/checkpoint)
+    if (!options.skipInitialSessionCheck) {
+      const bannedResult = await runInitialSessionVerification();
+      if (bannedResult) {
+        return bannedResult;
+      }
+    } else {
+      console.log(
+        `${logPrefix} Sesi shift aktif (keep-alive): langsung menuju grup target tanpa singgah ke beranda Facebook.`
+      );
     }
-    await assertAuthenticated(context, page, options.profileName, artifactTag);
-    console.log(`${logPrefix} Session login valid.`);
 
     // Step B: Navigate to Target Group
     emitStep('open_group', 'Membuka halaman grup target', 2, groupUrl);
     console.log(`${logPrefix} Navigasi ke grup target: ${groupUrl}`);
     await navigateWithBlankRecovery(page, groupUrl, logPrefix, true);
-    const stabilizationMs = randomInt(1_500, 2_500);
+
+    if (options.skipInitialSessionCheck && (await isLoginOrCheckpointDetected(page))) {
+      console.warn(
+        `${logPrefix} Halaman grup terdeteksi mengarah ke login/checkpoint (${page.url()}). Mengulang verifikasi sesi...`
+      );
+      const bannedResult = await runInitialSessionVerification();
+      if (bannedResult) {
+        return bannedResult;
+      }
+      console.log(`${logPrefix} Navigasi ulang ke grup target: ${groupUrl}`);
+      await navigateWithBlankRecovery(page, groupUrl, logPrefix, true);
+    }
+
+    const stabilizationMs = randomInt(800, 1_200);
     console.log(`${logPrefix} Menunggu stabilisasi render halaman grup (${stabilizationMs}ms)...`);
     await sleep(stabilizationMs);
+
+    const groupReadyLocator = page
+      .locator('[role="main"] h1, [role="main"] div[role="button"], div[role="feed"], input[name="email"]')
+      .first();
+    if (!(await groupReadyLocator.isVisible().catch(() => false))) {
+      await groupReadyLocator.waitFor({ state: 'visible', timeout: 3_500 }).catch(() => {});
+    }
 
     const groupBanCheck = await detectAccountBanOrRestriction(page);
     if (groupBanCheck.banned) {
@@ -1799,14 +3742,96 @@ export async function postToFacebookGroup(
     emitStep('warmup_group', 'Simulasi baca halaman grup (ritme manusia)', 4);
     await simulateHumanGroupWarmup(page, logPrefix);
 
-    // Step C: Open Group Composer Modal
-    emitStep('open_composer', 'Membuka kotak composer grup', 5);
-    const modal = await openGroupComposerModal(page, logPrefix);
-    console.log(`${logPrefix} Modal buat postingan terbuka.`);
+    const preComposerReview = await handleParticipantReviewModal(page, logPrefix);
+    if (preComposerReview.blocked) {
+      return {
+        status: 'restricted',
+        reason: preComposerReview.reason ?? PARTICIPANT_REVIEW_MANUAL_REQUIRED_REASON,
+      };
+    }
 
-    // Step D: Upload images (if present)
-    emitStep('upload_images', 'Mengunggah foto unit', 6, options.imagesDir);
-    const uploadedImagesCount = await uploadImages(page, modal, options.imagesDir, logPrefix);
+    let modal: Locator | null = null;
+    const isStandardReady = await hasVisibleGroupComposerTrigger(page);
+    if (restrictionCheck.marketplaceTrigger || !isStandardReady) {
+      await scrollToTop(page);
+      // Priority 1: try "Mulai diskusi" / "Start discussion" or the "Diskusi" / "Discussion" tab
+      const discussionResult = await trySwitchToDiscussionMode(page, logPrefix);
+      if (discussionResult.mode === 'restricted') {
+        return {
+          status: 'restricted',
+          reason: discussionResult.reason,
+        };
+      }
+      if (discussionResult.mode === 'modal_open') {
+        modal = discussionResult.modal;
+      } else if (discussionResult.mode === 'none') {
+        // Priority 2: auto-fill "Tawarkan kendaraan Anda" / "Sell a vehicle" modal
+        let sellTrigger = await findMarketplaceSellTrigger(page);
+        if (
+          (!sellTrigger || sellTrigger.kind !== 'vehicle') &&
+          discussionResult.switchedTab &&
+          restrictionCheck.marketplaceTrigger?.kind === 'vehicle'
+        ) {
+          console.log(
+            `${logPrefix} Tombol kendaraan tidak ada di tab Diskusi, kembali ke halaman awal grup...`
+          );
+          await navigateWithBlankRecovery(page, groupUrl, logPrefix, true);
+          await sleep(1_200);
+          sellTrigger = await findMarketplaceSellTrigger(page);
+        }
+
+        if (sellTrigger && sellTrigger.kind === 'vehicle') {
+          return await postToMarketplaceVehicleModal(
+            page,
+            sellTrigger.locator,
+            options,
+            artifactTag,
+            logPrefix,
+            emitStep,
+            joinedNow
+          );
+        }
+
+        if (sellTrigger || restrictionCheck.marketplaceTrigger) {
+          console.warn(
+            `${logPrefix} Grup format Marketplace tanpa tab Diskusi / form kendaraan yang dapat diisi otomatis.`
+          );
+          return {
+            status: 'restricted',
+            reason: MARKETPLACE_MANUAL_REQUIRED_REASON,
+          };
+        }
+      }
+    }
+
+    // Step C: Open Group Composer Modal
+    if (!modal) {
+      emitStep('open_composer', 'Membuka kotak composer grup', 5);
+      const composerResult = await openGroupComposerModal(page, logPrefix);
+      if (composerResult.status === 'restricted') {
+        return {
+          status: 'restricted',
+          reason: composerResult.reason,
+        };
+      }
+      modal = composerResult.modal;
+      console.log(`${logPrefix} Modal buat postingan terbuka.`);
+    }
+
+    // Step D: Upload images / videos (if present)
+    emitStep(
+      'upload_images',
+      prevalidatedMedia.hasVideo ? 'Mengunggah video & media unit' : 'Mengunggah foto unit',
+      6,
+      options.imagesDir
+    );
+    const uploadResult = await uploadMediaToComposer(
+      page,
+      modal,
+      { imagesDir: options.imagesDir, expectMedia: options.expectMedia, jobId: options.jobId },
+      logPrefix
+    );
+    const uploadedImagesCount = uploadResult.uploadedCount;
 
     // Step E: Fill caption instantaneously
     emitStep('fill_caption', 'Mengisi caption secara instan', 7);
@@ -1814,6 +3839,15 @@ export async function postToFacebookGroup(
 
     console.log(`${logPrefix} Mengisi caption secara instan...`);
     await fillComposerTextFast(page, textbox, options.caption);
+
+    if (uploadResult.hasVideo) {
+      await waitForVideoPostReady(
+        modal,
+        logPrefix,
+        uploadResult.sawProgressBar,
+        VIDEO_UPLOAD_READY_TIMEOUT_MS
+      );
+    }
 
     // Step F: Screenshot before clicking Post
     emitStep('capture_before', 'Mengambil screenshot sebelum posting', 8);
@@ -1832,7 +3866,10 @@ export async function postToFacebookGroup(
       9
     );
     const postButton = await findPostButton(modal);
-    const isEnabled = await waitForButtonEnabled(postButton, 1_500);
+    const isEnabled = await waitForButtonEnabled(
+      postButton,
+      uploadResult.hasVideo ? 15_000 : 1_500
+    );
     const isDisabled = !isEnabled;
     console.log(`${logPrefix} Tombol Post ditemukan (disabled=${isDisabled}).`);
 
@@ -1850,6 +3887,12 @@ export async function postToFacebookGroup(
       };
     }
 
+    if (uploadResult.hasVideo && (await hasVisibleProgressBar(modal))) {
+      throw new Error(
+        'Proses upload video di modal composer masih berlangsung; tombol Post tidak diklik.'
+      );
+    }
+
     if (isDisabled) {
       throw new Error(
         'Tombol Post dalam keadaan disabled (aria-disabled="true"), tidak dapat mengirim postingan.'
@@ -1859,34 +3902,43 @@ export async function postToFacebookGroup(
     console.log(`${logPrefix} Mengeklik tombol Post...`);
     await postButton.click();
 
-    await sleep(2_500);
-    const immediateBanCheck = await detectAccountBanOrRestriction(page);
-    if (immediateBanCheck.banned) {
-      const screenshotPath = await captureBanScreenshot(page, artifactTag);
-      return {
-        status: 'account_banned',
-        reason: immediateBanCheck.reason ?? 'Akun terkena pembatasan/banned setelah klik Post',
-        screenshotPath,
-      };
-    }
-
+    let detachedEarly = false;
     try {
-      await modal.waitFor({ state: 'detached', timeout: 25_000 });
-    } catch (waitErr) {
-      const timeoutBanCheck = await detectAccountBanOrRestriction(page);
-      if (timeoutBanCheck.banned) {
+      await modal.waitFor({ state: 'detached', timeout: 2_500 });
+      detachedEarly = true;
+    } catch {
+      const immediateBanCheck = await detectAccountBanOrRestriction(page);
+      if (immediateBanCheck.banned) {
         const screenshotPath = await captureBanScreenshot(page, artifactTag);
         return {
           status: 'account_banned',
-          reason: timeoutBanCheck.reason ?? 'Akun terkena pembatasan/banned saat mengirim postingan',
+          reason: immediateBanCheck.reason ?? 'Akun terkena pembatasan/banned setelah klik Post',
           screenshotPath,
         };
       }
-      throw waitErr;
     }
 
-    await sleep(3_000);
-    const postDetachBanCheck = await detectAccountBanOrRestriction(page);
+    if (!detachedEarly) {
+      try {
+        const detachTimeoutMs = uploadResult.hasVideo
+          ? VIDEO_POST_DETACH_REMAINING_TIMEOUT_MS
+          : IMAGE_POST_DETACH_REMAINING_TIMEOUT_MS;
+        await modal.waitFor({ state: 'detached', timeout: detachTimeoutMs });
+      } catch (waitErr) {
+        const timeoutBanCheck = await detectAccountBanOrRestriction(page);
+        if (timeoutBanCheck.banned) {
+          const screenshotPath = await captureBanScreenshot(page, artifactTag);
+          return {
+            status: 'account_banned',
+            reason: timeoutBanCheck.reason ?? 'Akun terkena pembatasan/banned saat mengirim postingan',
+            screenshotPath,
+          };
+        }
+        throw waitErr;
+      }
+    }
+
+    const postDetachBanCheck = await waitForPostSubmitConfirmation(page, logPrefix, 4_000);
     if (postDetachBanCheck.banned) {
       const screenshotPath = await captureBanScreenshot(page, artifactTag);
       return {
@@ -1897,9 +3949,8 @@ export async function postToFacebookGroup(
     }
 
     emitStep('capture_after', 'Mengambil screenshot bukti setelah posting', 10);
-    await sleep(randomInt(800, 1_200));
     await scrollToNewlySubmittedGroupPost(page, options.caption, logPrefix);
-    await sleep(400);
+    await sleep(250);
     const afterScreenshotPath = path.join(
       config.paths.screenshotsDir,
       `after-post-${artifactTag}-${formatTimestamp()}.png`
@@ -1918,7 +3969,7 @@ export async function postToFacebookGroup(
       ...(joinedNow ? { joinedNow: true } : {}),
     };
   } catch (error) {
-    if (error instanceof AuthSessionError) {
+    if (error instanceof AuthSessionError || error instanceof MediaMissingError) {
       throw error;
     }
 
@@ -2079,6 +4130,11 @@ export async function postToThreads(
 ): Promise<PostToGroupSuccessResult> {
   const logPrefix = options.logPrefix ?? `[threads][${options.profileName}]`;
   const artifactTag = buildArtifactTag(options.profileName, options.jobId);
+  const prevalidatedMedia = validateJobMediaOrThrow({
+    imagesDir: options.imagesDir,
+    expectMedia: options.expectMedia,
+    jobId: options.jobId,
+  });
   const totalSteps = options.dryRun ? 6 : 7;
   const emitStep = (step: PostStepKey, label: string, stepIndex: number, detail?: string) => {
     options.onStep?.({ step, label, stepIndex, totalSteps, detail });
@@ -2098,7 +4154,7 @@ export async function postToThreads(
     const scope = await openThreadsComposer(page, logPrefix);
 
     emitStep('upload_media', 'Mengunggah media (jika ada)', 3, options.imagesDir);
-    const { images, videos } = scanJobMediaFiles(options.imagesDir);
+    const { images, videos } = prevalidatedMedia;
     let mediaPaths: string[] = [];
     let isVideoUpload = false;
 
@@ -2211,7 +4267,7 @@ export async function postToThreads(
       uploadedImagesCount: mediaPaths.length,
     };
   } catch (error) {
-    if (error instanceof AuthSessionError) {
+    if (error instanceof AuthSessionError || error instanceof MediaMissingError) {
       throw error;
     }
 
@@ -2386,10 +4442,12 @@ export async function postToInstagramReels(
   page: Page,
   options: PostToPlatformOptions
 ): Promise<PostToGroupSuccessResult> {
-  const { videos } = scanJobMediaFiles(options.imagesDir);
-  if (videos.length === 0) {
-    throw new Error('Reels IG membutuhkan file video');
-  }
+  const { videos } = validateJobMediaOrThrow({
+    imagesDir: options.imagesDir,
+    expectMedia: true,
+    jobId: options.jobId,
+    requireVideo: true,
+  });
 
   const videoPath = videos[0];
   const logPrefix = options.logPrefix ?? `[ig-reels][${options.profileName}]`;
@@ -2534,7 +4592,7 @@ export async function postToInstagramReels(
       uploadedImagesCount: 1,
     };
   } catch (error) {
-    if (error instanceof AuthSessionError) {
+    if (error instanceof AuthSessionError || error instanceof MediaMissingError) {
       throw error;
     }
 

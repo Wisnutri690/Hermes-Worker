@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import type { BrowserContext } from 'playwright';
+import type { BrowserContext, Page } from 'playwright';
 import {
   config,
   ensureProjectDirs,
@@ -358,11 +358,34 @@ interface LoginTarget {
   url: string;
 }
 
+export const FACEBOOK_LOGIN_URL = 'https://www.facebook.com/';
+
+export const LOGIN_GOTO_OPTIONS = {
+  waitUntil: 'domcontentloaded' as const,
+  timeout: 60_000,
+};
+
+export async function launchProfileLoginBrowser(rawProfileName: string): Promise<{
+  profileName: string;
+  profilePath: string;
+  context: BrowserContext;
+  page: Page;
+}> {
+  const profileName = validateProfileName(rawProfileName);
+  ensureProjectDirs(profileName);
+  const profilePath = getProfilePath(profileName);
+  const proxy = getProfileProxy(profileName);
+  const { context, page } = await launchPersistentBrowser(profilePath, proxy, {
+    keepExtraPages: true,
+  });
+  return { profileName, profilePath, context, page };
+}
+
 const LOGIN_TARGETS: Record<LoginTarget['key'], LoginTarget> = {
   facebook: {
     key: 'facebook',
     label: 'Facebook',
-    url: 'https://www.facebook.com/',
+    url: FACEBOOK_LOGIN_URL,
   },
   instagram: {
     key: 'instagram',
@@ -419,16 +442,10 @@ async function main(): Promise<void> {
   const profileName = validateProfileName(cliArgs[0]?.trim() || config.profileName);
   const { normalizedPlatform, targets } = resolveLoginTargets(cliArgs[1]);
 
-  ensureProjectDirs(profileName);
-  const profilePath = getProfilePath(profileName);
-  const proxy = getProfileProxy(profileName);
-
   console.log(
     `[login] Membuka Brave Browser dengan persistent profile: ./profiles/${profileName} (platform=${normalizedPlatform})`
   );
-  const { context, page } = await launchPersistentBrowser(profilePath, proxy, {
-    keepExtraPages: true,
-  });
+  const { profilePath, context, page } = await launchProfileLoginBrowser(profileName);
 
   const rl = readline.createInterface({
     input: process.stdin,
@@ -462,10 +479,7 @@ async function main(): Promise<void> {
       const targetPage = i === 0 ? page : await context.newPage();
       console.log(`[login] Membuka tab ${target.label}: ${target.url} ...`);
       try {
-        await targetPage.goto(target.url, {
-          waitUntil: 'domcontentloaded',
-          timeout: 60_000,
-        });
+        await targetPage.goto(target.url, LOGIN_GOTO_OPTIONS);
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         console.warn(`[login] Peringatan saat membuka ${target.label} (${target.url}): ${msg}`);

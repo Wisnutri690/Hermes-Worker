@@ -20,12 +20,14 @@ export interface ProxyConfig {
 interface ProfileSettings {
   label?: string;
   displayName?: string;
+  email?: string;
   proxy?: ProxyConfig | null;
 }
 
 export interface ProfileConfigEntry {
   name: string;
   label: string;
+  email: string | null;
   proxy: ProxyConfig | null;
   hasProfileDir: boolean;
 }
@@ -215,6 +217,266 @@ function readProfilesJsonMap(): Record<string, Record<string, unknown>> {
 }
 
 /**
+ * Persist profiles.json atomically without touching existing profile directories.
+ */
+function saveProfilesJsonMap(map: Record<string, Record<string, unknown>>): void {
+  const filePath = config.paths.profilesConfigFile;
+  const payload = JSON.stringify(map, null, 2) + '\n';
+  const tmpPath = `${filePath}.tmp`;
+
+  try {
+    fs.writeFileSync(tmpPath, payload, 'utf8');
+    fs.renameSync(tmpPath, filePath);
+  } catch {
+    try {
+      if (fs.existsSync(tmpPath)) {
+        fs.unlinkSync(tmpPath);
+      }
+    } catch {
+      // Ignore cleanup error for temp file.
+    }
+    fs.writeFileSync(filePath, payload, 'utf8');
+  }
+}
+
+function readRemovedProfilesSet(): Set<string> {
+  const filePath = config.paths.accountsStateFile;
+  if (!fs.existsSync(filePath)) {
+    return new Set<string>();
+  }
+
+  try {
+    const raw = fs.readFileSync(filePath, 'utf8').trim();
+    if (!raw) {
+      return new Set<string>();
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isPlainObject(parsed) || !Array.isArray(parsed.removedProfiles)) {
+      return new Set<string>();
+    }
+
+    const removed = new Set<string>();
+    for (const item of parsed.removedProfiles) {
+      if (typeof item === 'string' && item.trim()) {
+        removed.add(item.trim().toLowerCase());
+      }
+    }
+    return removed;
+  } catch {
+    return new Set<string>();
+  }
+}
+
+export class ProfileRegistrationError extends Error {
+  readonly statusCode: number;
+
+  constructor(message: string, statusCode = 400) {
+    super(message);
+    this.name = 'ProfileRegistrationError';
+    this.statusCode = statusCode;
+  }
+}
+
+function parseProxyUrlString(rawUrl: string): ProxyConfig {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new ProfileRegistrationError(
+      'Format proxy tidak valid. Gunakan format seperti http://user:pass@host:port.',
+      400
+    );
+  }
+
+  const allowedProtocols = new Set(['http:', 'https:', 'socks4:', 'socks5:']);
+  if (!allowedProtocols.has(parsed.protocol.toLowerCase()) || !parsed.hostname) {
+    throw new ProfileRegistrationError(
+      'Format proxy tidak valid. Gunakan format seperti http://user:pass@host:port.',
+      400
+    );
+  }
+
+  const server = `${parsed.protocol.toLowerCase()}//${parsed.host}`;
+  const username = parsed.username ? decodeURIComponent(parsed.username) : undefined;
+  const password = parsed.password ? decodeURIComponent(parsed.password) : undefined;
+
+  return (
+    normalizeProxyConfig({
+      server,
+      username,
+      password,
+    }) ?? { server }
+  );
+}
+
+/**
+ * Parse an optional proxy input (URL string or { server, username?, password? } object).
+ */
+export function parseProxyInput(raw: unknown): ProxyConfig | null {
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return null;
+    }
+    return parseProxyUrlString(trimmed);
+  }
+
+  if (isPlainObject(raw)) {
+    const rawServer = typeof raw.server === 'string' ? raw.server.trim() : '';
+    if (!rawServer) {
+      return null;
+    }
+    const parsedFromServer = parseProxyUrlString(rawServer);
+    const username =
+      typeof raw.username === 'string' && raw.username.trim()
+        ? raw.username.trim()
+        : parsedFromServer.username;
+    const password =
+      typeof raw.password === 'string' && raw.password.length > 0
+        ? raw.password
+        : parsedFromServer.password;
+    return (
+      normalizeProxyConfig({
+        server: parsedFromServer.server,
+        username,
+        password,
+      }) ?? null
+    );
+  }
+
+  throw new ProfileRegistrationError(
+    'Format proxy tidak valid. Gunakan format seperti http://user:pass@host:port.',
+    400
+  );
+}
+
+/**
+ * Register a new persistent profile entry in profiles.json, create its ./profiles/<id> folder,
+ * and register it as standby in accounts-state.json without touching existing profiles.
+ */
+export function registerAccountProfile(input: {
+  id: string;
+  email?: string;
+  label?: string;
+  proxy?: unknown;
+}): {
+  name: string;
+  label: string;
+  email: string | null;
+  proxy: ProxyConfig | null;
+} {
+  const rawId = typeof input.id === 'string' ? input.id : '';
+  const normalizedId = rawId.trim().toLowerCase();
+
+  if (!normalizedId) {
+    throw new ProfileRegistrationError('ID profil wajib diisi.', 400);
+  }
+
+  if (!/^[a-z0-9-]+$/i.test(normalizedId)) {
+    throw new ProfileRegistrationError(
+      'ID profil tidak valid. Gunakan hanya huruf, angka, dan tanda hubung (-), contoh: akun-6.',
+      400
+    );
+  }
+
+  try {
+    validateProfileName(normalizedId);
+  } catch (error) {
+    throw new ProfileRegistrationError(
+      error instanceof Error ? error.message : 'ID profil tidak valid.',
+      400
+    );
+  }
+
+  const profilesMap = readProfilesJsonMap();
+  const removedSet = readRemovedProfilesSet();
+  const profileKeysLower = new Set(Object.keys(profilesMap).map((key) => key.toLowerCase()));
+  const existingNames = new Set<string>();
+
+  for (const name of DEFAULT_PROFILE_SLOTS) {
+    const lower = name.toLowerCase();
+    if (!removedSet.has(lower) || profileKeysLower.has(lower)) {
+      existingNames.add(lower);
+    }
+  }
+  for (const key of profileKeysLower) {
+    existingNames.add(key);
+  }
+
+  if (fs.existsSync(config.paths.profilesDir)) {
+    try {
+      const entries = fs.readdirSync(config.paths.profilesDir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.isDirectory()) {
+          const lower = entry.name.toLowerCase();
+          if (!removedSet.has(lower) || profileKeysLower.has(lower)) {
+            existingNames.add(lower);
+          }
+        }
+      }
+    } catch {
+      // Ignore profile directory scan errors.
+    }
+  }
+
+  const currentAccountsState = loadAccountsState();
+  for (const key of Object.keys(currentAccountsState.accountStatuses)) {
+    const lower = key.toLowerCase();
+    if (!removedSet.has(lower) || profileKeysLower.has(lower)) {
+      existingNames.add(lower);
+    }
+  }
+
+  if (existingNames.has(normalizedId)) {
+    throw new ProfileRegistrationError('ID akun sudah terdaftar', 409);
+  }
+
+  const cleanEmail =
+    typeof input.email === 'string' && input.email.trim() ? input.email.trim() : undefined;
+  const cleanLabel =
+    typeof input.label === 'string' && input.label.trim() ? input.label.trim() : undefined;
+  const parsedProxy = parseProxyInput(input.proxy);
+
+  profilesMap[normalizedId] = {
+    ...(cleanLabel ? { label: cleanLabel } : {}),
+    ...(cleanEmail ? { email: cleanEmail } : {}),
+    proxy: parsedProxy,
+  };
+  saveProfilesJsonMap(profilesMap);
+
+  const profileDir = getProfilePath(normalizedId);
+  fs.mkdirSync(profileDir, { recursive: true });
+
+  const nextState = loadAccountsState([normalizedId]);
+  nextState.accountStatuses[normalizedId] = {
+    status: 'standby',
+    updatedAt: new Date().toISOString(),
+  };
+  if (Array.isArray(nextState.removedProfiles)) {
+    const filteredRemoved = nextState.removedProfiles.filter(
+      (name) => name.toLowerCase() !== normalizedId
+    );
+    if (filteredRemoved.length > 0) {
+      nextState.removedProfiles = filteredRemoved;
+    } else {
+      delete nextState.removedProfiles;
+    }
+  }
+  saveAccountsState(nextState);
+
+  return {
+    name: normalizedId,
+    label: cleanLabel ?? normalizedId,
+    email: cleanEmail ?? null,
+    proxy: parsedProxy,
+  };
+}
+
+/**
  * Resolve optional per-profile proxy configuration from profiles.json.
  * Returns undefined when profiles.json does not exist or proxy is null.
  */
@@ -237,13 +499,29 @@ export function getProfileProxy(profileName: string): ProxyConfig | undefined {
 export function loadProfilesMetadata(extraProfileNames: string[] = []): ProfileConfigEntry[] {
   const configPath = config.paths.profilesConfigFile;
   const profilesMap = readProfilesJsonMap();
-  const discoveredNames = new Set<string>([...DEFAULT_PROFILE_SLOTS, ...Object.keys(profilesMap)]);
+  const removedSet = readRemovedProfilesSet();
+  const profileKeysLower = new Set(Object.keys(profilesMap).map((key) => key.toLowerCase()));
+  const discoveredNames = new Set<string>();
+
+  for (const name of DEFAULT_PROFILE_SLOTS) {
+    const lower = name.toLowerCase();
+    if (!removedSet.has(lower) || profileKeysLower.has(lower)) {
+      discoveredNames.add(name);
+    }
+  }
+
+  for (const key of Object.keys(profilesMap)) {
+    discoveredNames.add(key);
+  }
 
   if (fs.existsSync(config.paths.profilesDir)) {
     const entries = fs.readdirSync(config.paths.profilesDir, { withFileTypes: true });
     for (const entry of entries) {
       if (entry.isDirectory()) {
-        discoveredNames.add(entry.name);
+        const lower = entry.name.toLowerCase();
+        if (!removedSet.has(lower) || profileKeysLower.has(lower)) {
+          discoveredNames.add(entry.name);
+        }
       }
     }
   }
@@ -251,7 +529,10 @@ export function loadProfilesMetadata(extraProfileNames: string[] = []): ProfileC
   for (const name of extraProfileNames) {
     const trimmed = name.trim();
     if (trimmed) {
-      discoveredNames.add(trimmed);
+      const lower = trimmed.toLowerCase();
+      if (!removedSet.has(lower) || profileKeysLower.has(lower)) {
+        discoveredNames.add(trimmed);
+      }
     }
   }
 
@@ -275,6 +556,8 @@ export function loadProfilesMetadata(extraProfileNames: string[] = []): ProfileC
         : typeof entry?.displayName === 'string' && entry.displayName.trim()
           ? entry.displayName.trim()
           : validName;
+    const emailRaw =
+      typeof entry?.email === 'string' && entry.email.trim() ? entry.email.trim() : null;
 
     const proxy = entry ? (parseProfileProxy(entry, validName, configPath) ?? null) : null;
     const profileDir = getProfilePath(validName);
@@ -291,6 +574,7 @@ export function loadProfilesMetadata(extraProfileNames: string[] = []): ProfileC
     result.push({
       name: validName,
       label: labelRaw,
+      email: emailRaw,
       proxy,
       hasProfileDir,
     });
@@ -468,6 +752,7 @@ export interface AccountsPacingConfig {
   maxDelaySeconds: number;
   batchSize: number;
   batchCooldownMinutes: number;
+  nonRelayBatchCooldownMinutes: number;
   relayEnabled: boolean;
   shiftMaxMinutes: number;
   shiftMaxPosts: number;
@@ -476,6 +761,7 @@ export interface AccountsPacingConfig {
 export interface AccountsState extends AccountsPacingConfig {
   activeProfile: string;
   accountStatuses: Record<string, AccountStatusEntry>;
+  removedProfiles?: string[];
 }
 
 export const DEFAULT_ACCOUNTS_PACING: AccountsPacingConfig = {
@@ -484,6 +770,7 @@ export const DEFAULT_ACCOUNTS_PACING: AccountsPacingConfig = {
   maxDelaySeconds: 75,
   batchSize: 20,
   batchCooldownMinutes: 60,
+  nonRelayBatchCooldownMinutes: 10,
   relayEnabled: true,
   shiftMaxMinutes: 60,
   shiftMaxPosts: 45,
@@ -509,6 +796,14 @@ function sortProfileNames(names: Iterable<string>): string[] {
 function buildDefaultAccountsState(extraProfileNames: string[] = []): AccountsState {
   const nowIso = new Date().toISOString();
   const names = new Set<string>([...DEFAULT_PROFILE_SLOTS]);
+  try {
+    const profilesMap = readProfilesJsonMap();
+    for (const key of Object.keys(profilesMap)) {
+      names.add(key);
+    }
+  } catch {
+    // Ignore profiles.json parse errors here.
+  }
   for (const raw of extraProfileNames) {
     try {
       names.add(validateProfileName(raw));
@@ -722,6 +1017,11 @@ export function loadAccountsState(
     DEFAULT_ACCOUNTS_PACING.batchCooldownMinutes,
     0
   );
+  const nonRelayBatchCooldownMinutes = normalizeNonNegativeInt(
+    parsed.nonRelayBatchCooldownMinutes,
+    DEFAULT_ACCOUNTS_PACING.nonRelayBatchCooldownMinutes,
+    0
+  );
   const relayEnabled =
     typeof parsed.relayEnabled === 'boolean'
       ? parsed.relayEnabled
@@ -737,19 +1037,68 @@ export function loadAccountsState(
     1
   );
 
+  let profilesMap: Record<string, Record<string, unknown>> = {};
+  try {
+    profilesMap = readProfilesJsonMap();
+  } catch {
+    // Ignore profiles.json parse errors here so accounts-state loading remains resilient.
+  }
+  const profileKeysLower = new Set(Object.keys(profilesMap).map((key) => key.toLowerCase()));
+
+  const cleanedRemovedProfiles: string[] = [];
+  const removedSet = new Set<string>();
+  if (Array.isArray(parsed.removedProfiles)) {
+    for (const item of parsed.removedProfiles) {
+      if (typeof item !== 'string') {
+        continue;
+      }
+      const trimmed = item.trim();
+      if (!trimmed) {
+        continue;
+      }
+      const lower = trimmed.toLowerCase();
+      if (profileKeysLower.has(lower) || removedSet.has(lower)) {
+        continue;
+      }
+      removedSet.add(lower);
+      cleanedRemovedProfiles.push(trimmed);
+    }
+  }
+
   const rawStatuses = isPlainObject(parsed.accountStatuses) ? parsed.accountStatuses : {};
-  const knownNames = new Set<string>([
-    ...DEFAULT_PROFILE_SLOTS,
-    ...Object.keys(rawStatuses),
-    ...extraProfileNames,
-  ]);
+  const knownNames = new Set<string>();
+
+  for (const name of DEFAULT_PROFILE_SLOTS) {
+    const lower = name.toLowerCase();
+    if (!removedSet.has(lower) || profileKeysLower.has(lower)) {
+      knownNames.add(name);
+    }
+  }
+  for (const key of Object.keys(rawStatuses)) {
+    const lower = key.toLowerCase();
+    if (!removedSet.has(lower) || profileKeysLower.has(lower)) {
+      knownNames.add(key);
+    }
+  }
+  for (const name of extraProfileNames) {
+    const lower = name.trim().toLowerCase();
+    if (lower && (!removedSet.has(lower) || profileKeysLower.has(lower))) {
+      knownNames.add(name);
+    }
+  }
+  for (const key of Object.keys(profilesMap)) {
+    knownNames.add(key);
+  }
 
   if (fs.existsSync(config.paths.profilesDir)) {
     try {
       const entries = fs.readdirSync(config.paths.profilesDir, { withFileTypes: true });
       for (const entry of entries) {
         if (entry.isDirectory()) {
-          knownNames.add(entry.name);
+          const lower = entry.name.toLowerCase();
+          if (!removedSet.has(lower) || profileKeysLower.has(lower)) {
+            knownNames.add(entry.name);
+          }
         }
       }
     } catch {
@@ -799,11 +1148,13 @@ export function loadAccountsState(
   const state: AccountsState = {
     activeProfile,
     accountStatuses,
+    ...(cleanedRemovedProfiles.length > 0 ? { removedProfiles: cleanedRemovedProfiles } : {}),
     dailyLimitPerAccount,
     minDelaySeconds,
     maxDelaySeconds,
     batchSize,
     batchCooldownMinutes,
+    nonRelayBatchCooldownMinutes,
     relayEnabled,
     shiftMaxMinutes,
     shiftMaxPosts,
@@ -862,6 +1213,10 @@ export function updateAccountsPacingConfig(patch: Partial<AccountsPacingConfig>)
     patch.batchCooldownMinutes !== undefined
       ? validateInt(patch.batchCooldownMinutes, 'batchCooldownMinutes', 0)
       : state.batchCooldownMinutes;
+  const nextNonRelayBatchCooldown =
+    patch.nonRelayBatchCooldownMinutes !== undefined
+      ? validateInt(patch.nonRelayBatchCooldownMinutes, 'nonRelayBatchCooldownMinutes', 0)
+      : state.nonRelayBatchCooldownMinutes;
   const nextRelayEnabled =
     patch.relayEnabled !== undefined
       ? (() => {
@@ -889,6 +1244,7 @@ export function updateAccountsPacingConfig(patch: Partial<AccountsPacingConfig>)
     maxDelaySeconds: finalMaxDelay,
     batchSize: nextBatchSize,
     batchCooldownMinutes: nextBatchCooldown,
+    nonRelayBatchCooldownMinutes: nextNonRelayBatchCooldown,
     relayEnabled: nextRelayEnabled,
     shiftMaxMinutes: nextShiftMaxMinutes,
     shiftMaxPosts: nextShiftMaxPosts,
@@ -1032,10 +1388,7 @@ export function rotateRelayAccount(
     }
   }
 
-  const orderedNames = sortProfileNames([
-    ...DEFAULT_PROFILE_SLOTS,
-    ...Object.keys(state.accountStatuses),
-  ]);
+  const orderedNames = sortProfileNames(Object.keys(state.accountStatuses));
   const prevIdx = previousProfile ? orderedNames.indexOf(previousProfile) : -1;
   const searchOrder =
     prevIdx >= 0
@@ -1077,16 +1430,64 @@ export function rotateRelayAccount(
  * Find the next available cold standby account in priority order (akun-1 .. akun-5, then extras).
  */
 export function findNextStandbyAccount(state: AccountsState): string | null {
-  const orderedNames = sortProfileNames([
-    ...DEFAULT_PROFILE_SLOTS,
-    ...Object.keys(state.accountStatuses),
-  ]);
+  const orderedNames = sortProfileNames(Object.keys(state.accountStatuses));
   for (const name of orderedNames) {
     if (state.accountStatuses[name]?.status === 'standby') {
       return name;
     }
   }
   return null;
+}
+
+/**
+ * Remove a profile entry from profiles.json and accounts-state.json cleanly so it is not
+ * resurrected by directory or default-slot scans when its browser folder is retained.
+ */
+export function deleteAccountProfile(
+  profileName: string,
+  options: { folderDeleted?: boolean } = {}
+): { deletedId: string; accountsState: AccountsState } {
+  const validId = validateProfileName(profileName);
+  const validLower = validId.toLowerCase();
+
+  const profilesMap = readProfilesJsonMap();
+  let profilesChanged = false;
+  for (const key of Object.keys(profilesMap)) {
+    if (key === validId || key.toLowerCase() === validLower) {
+      delete profilesMap[key];
+      profilesChanged = true;
+    }
+  }
+  if (profilesChanged || fs.existsSync(config.paths.profilesConfigFile)) {
+    saveProfilesJsonMap(profilesMap);
+  }
+
+  const accountsState = loadAccountsState([], { autoWake: false });
+  for (const key of Object.keys(accountsState.accountStatuses)) {
+    if (key === validId || key.toLowerCase() === validLower) {
+      delete accountsState.accountStatuses[key];
+    }
+  }
+
+  const remainingRemoved = (accountsState.removedProfiles ?? []).filter(
+    (name) => name.toLowerCase() !== validLower
+  );
+  const isDefaultSlot = DEFAULT_PROFILE_SLOTS.some(
+    (slot) => slot.toLowerCase() === validLower
+  );
+  const folderStillExists = fs.existsSync(getProfilePath(validId));
+  if (!options.folderDeleted || folderStillExists || isDefaultSlot) {
+    remainingRemoved.push(validId);
+  }
+
+  if (remainingRemoved.length > 0) {
+    accountsState.removedProfiles = remainingRemoved;
+  } else {
+    delete accountsState.removedProfiles;
+  }
+
+  saveAccountsState(accountsState);
+  return { deletedId: validId, accountsState };
 }
 
 /**

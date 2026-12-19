@@ -26,6 +26,13 @@ import {
 export type WorkerPhase = 'IDLE' | 'POSTING' | 'COOLDOWN' | 'PAUSED' | 'ERROR';
 export type LogLevel = 'INFO' | 'WARN' | 'ERROR';
 export type UiJobStatus = 'QUEUED' | 'IN_PROGRESS' | 'SUCCESS' | 'FAILED' | 'SKIPPED';
+export type UiJobDisplayStatus =
+  | 'QUEUED'
+  | 'IN_PROGRESS'
+  | 'SUCCESS'
+  | 'FAILED'
+  | 'SKIPPED'
+  | 'NOT_JOINED';
 export type ProfileSessionStatus =
   | 'READY'
   | 'NOT_LOGGED_IN'
@@ -34,6 +41,118 @@ export type ProfileSessionStatus =
   | 'AUTH_EXPIRED'
   | 'CHECKPOINT'
   | 'QUOTA_FULL';
+
+export interface FormattedUiError {
+  summary: string;
+  detail: string | null;
+}
+
+/**
+ * Remove terminal ANSI/OSC/CSI escape sequences (including orphaned SGR codes like [2m / [22m).
+ */
+export function stripAnsiCodes(value: string): string {
+  return String(value ?? '')
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/(?:\u001b)?\[(?:[0-9]{1,3}(?:;[0-9]{1,3})*)m/g, '');
+}
+
+/**
+ * Produce a concise, user-readable error summary plus optional ANSI-free technical detail log
+ * for verbose Playwright/HTML errors.
+ */
+export function formatUiErrorMessage(
+  rawMessage: string | null | undefined
+): FormattedUiError | null {
+  if (!rawMessage) {
+    return null;
+  }
+  const clean = stripAnsiCodes(rawMessage).replace(/\r\n/g, '\n').trim();
+  if (!clean) {
+    return null;
+  }
+
+  const isVerbose =
+    /call log:/i.test(clean) ||
+    /locator resolved to/i.test(clean) ||
+    /waiting for locator\(/i.test(clean) ||
+    /strict mode violation/i.test(clean) ||
+    /<[a-z][a-z0-9-]*\s+[^>]{16,}>/i.test(clean) ||
+    clean.includes('\n') ||
+    clean.length > 220;
+
+  if (!isVerbose) {
+    return {
+      summary: clean,
+      detail: null,
+    };
+  }
+
+  const timeoutMatch = /Timeout\s+(\d+\s*ms)/i.exec(clean);
+  const timeoutLabel = timeoutMatch ? `Timeout ${timeoutMatch[1]}` : 'Timeout';
+  const lower = clean.toLowerCase();
+
+  let summary = '';
+  if (lower.includes('to be detached') && (lower.includes('dialog') || lower.includes('textbox'))) {
+    summary = `Dialog posting Facebook tidak tertutup setelah dikirim (${timeoutLabel}). Cek apakah postingan tertahan validasi atau moderasi grup.`;
+  } else if (
+    (lower.includes('timeout') || lower.includes('waiting for')) &&
+    (lower.includes('textbox') || lower.includes('contenteditable'))
+  ) {
+    summary = `Kotak tulis postingan grup tidak ditemukan atau belum siap (${timeoutLabel}).`;
+  } else if (
+    (lower.includes('timeout') || lower.includes('waiting for')) &&
+    (lower.includes('input[type="file"]') || lower.includes('file'))
+  ) {
+    summary = `Input unggah foto/video tidak merespons (${timeoutLabel}).`;
+  } else if (
+    (lower.includes('timeout') || lower.includes('waiting for')) &&
+    lower.includes('dialog')
+  ) {
+    summary = `Dialog Facebook tidak merespons sesuai batas waktu (${timeoutLabel}).`;
+  } else if (lower.includes('strict mode violation')) {
+    summary = 'Elemen target tidak unik pada halaman Facebook (strict mode violation).';
+  } else if (lower.includes('target page, context or browser has been closed')) {
+    summary = 'Halaman atau browser tertutup sebelum proses posting selesai.';
+  } else if (lower.includes('net::err_') || lower.includes('page.goto')) {
+    summary = 'Gagal memuat halaman target (gangguan jaringan atau halaman tidak merespons).';
+  } else {
+    const beforeCallLog = clean.split(/call log:/i)[0] ?? clean;
+    const firstLine =
+      beforeCallLog
+        .split('\n')
+        .map((line) => line.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+        .find(Boolean) ?? clean.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    summary = firstLine.length > 160 ? `${firstLine.slice(0, 157)}...` : firstLine;
+  }
+
+  return {
+    summary,
+    detail: clean,
+  };
+}
+
+/**
+ * Distinguish "Belum Join" skipped jobs from other skipped reasons (restricted, anti-consecutive, etc.).
+ */
+export function classifyJobDisplayStatus(
+  uiStatus: UiJobStatus,
+  skipReason?: string | null,
+  errorMessage?: string | null
+): UiJobDisplayStatus {
+  if (uiStatus !== 'SKIPPED') {
+    return uiStatus;
+  }
+  const combined = `${skipReason ?? ''} ${errorMessage ?? ''}`;
+  if (
+    /belum\s+(?:bergabung|join)|pertanyaan\s+masuk|permintaan\s+gabung|menunggu\s+acc|not[\s_-]?joined|pending[\s_-]?approval/i.test(
+      combined
+    )
+  ) {
+    return 'NOT_JOINED';
+  }
+  return 'SKIPPED';
+}
 
 export interface LogEntry {
   id: number;
@@ -69,6 +188,8 @@ export interface CooldownState {
 
 export interface WorkerErrorState {
   message: string;
+  summary?: string;
+  detail?: string | null;
   profileName?: string;
   jobId?: string;
   reason?: 'checkpoint' | 'logged_out' | 'error';
@@ -87,6 +208,7 @@ export interface ProfileAccountInfo {
 export interface ProfileView {
   name: string;
   label: string;
+  email: string | null;
   status: ProfileSessionStatus;
   statusMessage: string | null;
   accountStatus: AccountStandbyStatus;
@@ -117,11 +239,14 @@ export interface JobView {
   imagesDir: string;
   rawStatus: JobStatus;
   uiStatus: UiJobStatus;
+  displayStatus: UiJobDisplayStatus;
   queueOrder: number | null;
   scheduledAt: string | null;
   skipReason: string | null;
   postedAt: string | null;
   errorMessage: string | null;
+  errorSummary: string | null;
+  errorDetail: string | null;
   beforeScreenshot: string | null;
   afterScreenshot: string | null;
   errorScreenshot: string | null;
@@ -134,6 +259,7 @@ export interface QueueSummaryView {
   success: number;
   failed: number;
   skipped: number;
+  notJoined: number;
 }
 
 export interface UiStateSnapshot {
@@ -151,6 +277,7 @@ export interface UiStateSnapshot {
     maxPostsPerAccountPerDay: number;
     batchSize: number;
     batchCooldownMinutes: number;
+    nonRelayBatchCooldownMinutes: number;
     relayEnabled: boolean;
     shiftMaxMinutes: number;
     shiftMaxPosts: number;
@@ -557,8 +684,13 @@ export class WorkerUiState extends EventEmitter {
   }
 
   setLastError(error: Omit<WorkerErrorState, 'timestamp'>): void {
+    const cleanMessage = stripAnsiCodes(error.message);
+    const formatted = formatUiErrorMessage(cleanMessage);
     this.lastError = {
       ...error,
+      message: cleanMessage,
+      summary: formatted?.summary ?? cleanMessage,
+      detail: formatted?.detail ?? null,
       screenshotUrl: error.screenshotUrl ?? undefined,
       timestamp: new Date().toISOString(),
     };
@@ -566,7 +698,10 @@ export class WorkerUiState extends EventEmitter {
   }
 
   markProfileAuthError(profileName: string, reason: 'checkpoint' | 'logged_out', message: string): void {
-    this.runtimeProfileAuthErrors.set(profileName, { reason, message });
+    this.runtimeProfileAuthErrors.set(profileName, {
+      reason,
+      message: stripAnsiCodes(message),
+    });
     this.emitState();
   }
 
@@ -605,7 +740,7 @@ export class WorkerUiState extends EventEmitter {
     this.setJobOverlay(jobId, {
       uiStatus: 'FAILED',
       skipReason: null,
-      errorMessage,
+      errorMessage: stripAnsiCodes(errorMessage),
       errorScreenshot: toScreenshotUrl(errorScreenshotPath),
     });
     this.emitState();
@@ -614,8 +749,8 @@ export class WorkerUiState extends EventEmitter {
   markJobSkipped(jobId: string, skipReason: string, errorMessage?: string): void {
     this.setJobOverlay(jobId, {
       uiStatus: 'SKIPPED',
-      skipReason,
-      errorMessage: errorMessage ?? null,
+      skipReason: stripAnsiCodes(skipReason),
+      errorMessage: errorMessage !== undefined ? stripAnsiCodes(errorMessage) : null,
     });
     this.emitState();
   }
@@ -626,7 +761,7 @@ export class WorkerUiState extends EventEmitter {
       timestamp: new Date().toISOString(),
       level,
       source,
-      message,
+      message: stripAnsiCodes(message),
     };
 
     this.logs.push(entry);
@@ -653,6 +788,7 @@ export class WorkerUiState extends EventEmitter {
       success: 0,
       failed: 0,
       skipped: 0,
+      notJoined: 0,
     };
 
     for (const job of jobs) {
@@ -671,6 +807,9 @@ export class WorkerUiState extends EventEmitter {
           break;
         case 'SKIPPED':
           summary.skipped++;
+          if (job.displayStatus === 'NOT_JOINED') {
+            summary.notJoined++;
+          }
           break;
       }
     }
@@ -689,6 +828,7 @@ export class WorkerUiState extends EventEmitter {
         maxDelaySeconds: this.accountsState.maxDelaySeconds,
         batchSize: this.accountsState.batchSize,
         batchCooldownMinutes: this.accountsState.batchCooldownMinutes,
+        nonRelayBatchCooldownMinutes: this.accountsState.nonRelayBatchCooldownMinutes,
         relayEnabled: this.accountsState.relayEnabled,
         shiftMaxMinutes: this.accountsState.shiftMaxMinutes,
         shiftMaxPosts: this.accountsState.shiftMaxPosts,
@@ -699,6 +839,7 @@ export class WorkerUiState extends EventEmitter {
         maxPostsPerAccountPerDay: this.accountsState.dailyLimitPerAccount,
         batchSize: this.accountsState.batchSize,
         batchCooldownMinutes: this.accountsState.batchCooldownMinutes,
+        nonRelayBatchCooldownMinutes: this.accountsState.nonRelayBatchCooldownMinutes,
         relayEnabled: this.accountsState.relayEnabled,
         shiftMaxMinutes: this.accountsState.shiftMaxMinutes,
         shiftMaxPosts: this.accountsState.shiftMaxPosts,
@@ -798,13 +939,19 @@ export class WorkerUiState extends EventEmitter {
 
       const accountInfo = this.profileAccountInfos.get(entry.name);
 
+      const cleanStatusMessage = statusMessage !== null ? stripAnsiCodes(statusMessage) : null;
+      const cleanAccountStatusReason = statusEntry.reason
+        ? stripAnsiCodes(statusEntry.reason)
+        : null;
+
       return {
         name: entry.name,
         label: entry.label,
+        email: accountInfo?.email ?? entry.email ?? null,
         status,
-        statusMessage,
+        statusMessage: cleanStatusMessage,
         accountStatus: statusEntry.status,
-        accountStatusReason: statusEntry.reason ?? null,
+        accountStatusReason: cleanAccountStatusReason,
         cooldownUntil: statusEntry.cooldownUntil ?? null,
         shiftStartedAt: statusEntry.shiftStartedAt ?? null,
         shiftPostCount: statusEntry.shiftPostCount ?? 0,
@@ -817,7 +964,7 @@ export class WorkerUiState extends EventEmitter {
         fbName: accountInfo?.fbName ?? null,
         fbUsername: accountInfo?.username ?? null,
         fbProfileUrl: accountInfo?.profileUrl ?? null,
-        fbEmail: accountInfo?.email ?? null,
+        fbEmail: accountInfo?.email ?? entry.email ?? null,
         accountInfoUpdatedAt: accountInfo?.updatedAt ?? null,
       };
     });
@@ -858,6 +1005,18 @@ export class WorkerUiState extends EventEmitter {
         uiStatus = 'QUEUED';
       }
 
+      const rawSkipReason = overlay?.skipReason ?? job.skipReason ?? null;
+      const rawErrorMessage = overlay?.errorMessage ?? job.errorMessage ?? null;
+      const cleanSkipReason = rawSkipReason !== null ? stripAnsiCodes(rawSkipReason) : null;
+      const cleanErrorMessage = rawErrorMessage !== null ? stripAnsiCodes(rawErrorMessage) : null;
+      const displayStatus = classifyJobDisplayStatus(uiStatus, cleanSkipReason, cleanErrorMessage);
+      const formattedNote =
+        uiStatus === 'SUCCESS'
+          ? cleanSkipReason
+            ? { summary: cleanSkipReason, detail: null }
+            : null
+          : formatUiErrorMessage(cleanErrorMessage || cleanSkipReason);
+
       return {
         id: job.id,
         platform,
@@ -868,11 +1027,14 @@ export class WorkerUiState extends EventEmitter {
         imagesDir: job.imagesDir,
         rawStatus: job.status,
         uiStatus,
+        displayStatus,
         queueOrder: queuePosition.get(job.id) ?? null,
         scheduledAt: job.scheduledAt ?? null,
-        skipReason: overlay?.skipReason ?? job.skipReason ?? null,
+        skipReason: cleanSkipReason,
         postedAt: overlay?.postedAt ?? job.postedAt ?? null,
-        errorMessage: overlay?.errorMessage ?? job.errorMessage ?? null,
+        errorMessage: cleanErrorMessage,
+        errorSummary: formattedNote?.summary ?? null,
+        errorDetail: formattedNote?.detail ?? null,
         beforeScreenshot: overlay?.beforeScreenshot ?? discovered?.beforeScreenshot ?? null,
         afterScreenshot: overlay?.afterScreenshot ?? discovered?.afterScreenshot ?? null,
         errorScreenshot: overlay?.errorScreenshot ?? discovered?.errorScreenshot ?? null,
